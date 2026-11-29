@@ -27,7 +27,7 @@
 
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
     <!-- FullCalendar -->
     <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.10/index.global.min.js" defer></script>
@@ -87,107 +87,119 @@
         }
 
         /* ============ SISTEMA DE COLOR (oscuro / claro) ============
-           Paleta propia en 7 familias — tinta (neutros), oro rosa (acento de
-           marca: lo que requiere autorización), cobre, bermellón (pendiente /
-           alerta), salvia (autorizado / ok), petróleo (información, Planta
-           ATE) y ciruela (Planta LIMA / consolidado). --c-<familia>-<tono>
-           va en formato "R G B" para que Tailwind pueda aplicar opacidad
-           (/10, /50…). En modo claro los tonos de texto (50-400) pasan a
-           ser las variantes profundas de cada familia y los tonos de fondo
-           (800-900) pasan a ser tintes claros, así el mismo HTML mantiene
-           contraste legible en los dos temas. */
+           Estilo empresarial con la paleta de SAP Fiori 3 (la misma familia visual que el portal RMD de SAP): neutros
+           fríos, azul corporativo como acento y colores semánticos sobrios. Siete familias: tinta (neutros), ámbar
+           (aviso), naranja (crítico / CONTROL DE CAMBIO), rojo (negativo / pendiente vencido), verde (autorizado),
+           azul acero (información, Planta ATE) y verde azulado (Solicitado, Planta LIMA). Los nombres internos de las
+           familias (brass, copper, verm, sage, petrol, plum) se conservan para no tocar el HTML ni el CSS de Tailwind.
+           --c-<familia>-<tono> va en formato "R G B" para que Tailwind aplique opacidad (/10, /50…). En modo claro los
+           tonos de texto (50-400) pasan a ser las variantes profundas de cada familia y los de fondo (800-900) tintes
+           claros, así el mismo HTML mantiene contraste legible en los dos temas. */
         :root {
-            --c-slate-50: 244 245 247; --c-slate-100: 233 235 239; --c-slate-200: 213 217 224; --c-slate-300: 179 185 196; --c-slate-400: 139 147 161; --c-slate-500: 102 110 124; --c-slate-600: 71 78 91; --c-slate-700: 50 56 68; --c-slate-800: 30 35 45; --c-slate-900: 13 16 23;
-            --c-brass-50: 252 245 243; --c-brass-100: 248 230 225; --c-brass-200: 241 211 203; --c-brass-300: 232 185 174; --c-brass-400: 224 168 156; --c-brass-500: 201 139 127; --c-brass-600: 168 111 101; --c-brass-700: 132 86 79; --c-brass-800: 95 62 57; --c-brass-900: 64 42 39;
-            --c-copper-50: 252 241 234; --c-copper-100: 246 220 201; --c-copper-200: 238 189 156; --c-copper-300: 229 156 112; --c-copper-400: 217 130 79; --c-copper-500: 192 106 56; --c-copper-600: 158 85 44; --c-copper-700: 124 67 36; --c-copper-800: 91 50 29; --c-copper-900: 62 35 22;
-            --c-verm-50: 252 239 236; --c-verm-100: 247 214 207; --c-verm-200: 239 177 164; --c-verm-300: 230 138 120; --c-verm-400: 219 106 85; --c-verm-500: 197 81 61; --c-verm-600: 163 65 49; --c-verm-700: 129 52 40; --c-verm-800: 95 40 32; --c-verm-900: 64 28 23;
-            --c-sage-50: 238 247 241; --c-sage-100: 211 235 220; --c-sage-200: 169 216 187; --c-sage-300: 127 195 155; --c-sage-400: 91 171 128; --c-sage-500: 67 145 106; --c-sage-600: 53 116 85; --c-sage-700: 42 91 68; --c-sage-800: 32 68 53; --c-sage-900: 22 47 37;
-            --c-petrol-50: 237 245 248; --c-petrol-100: 210 230 238; --c-petrol-200: 168 205 220; --c-petrol-300: 125 178 200; --c-petrol-400: 90 152 179; --c-petrol-500: 65 127 155; --c-petrol-600: 51 102 126; --c-petrol-700: 41 79 98; --c-petrol-800: 31 58 72; --c-petrol-900: 21 40 51;
-            --c-plum-50: 245 240 248; --c-plum-100: 230 217 238; --c-plum-200: 208 184 224; --c-plum-300: 184 150 206; --c-plum-400: 160 123 187; --c-plum-500: 134 98 163; --c-plum-600: 108 78 133; --c-plum-700: 84 61 103; --c-plum-800: 61 45 75; --c-plum-900: 42 31 52;
-            --slate-50: #f4f5f7; --slate-100: #e9ebef; --slate-200: #d5d9e0; --slate-300: #b3b9c4; --slate-400: #8b93a1; --slate-500: #666e7c; --slate-600: #474e5b; --slate-700: #323844; --slate-800: #1e232d; --slate-900: #0d1017;
+            --c-slate-50: 245 246 247; --c-slate-100: 229 232 235; --c-slate-200: 205 210 215; --c-slate-300: 179 186 193; --c-slate-400: 149 158 167; --c-slate-500: 116 126 136; --c-slate-600: 78 88 98; --c-slate-700: 59 68 78; --c-slate-800: 42 50 59; --c-slate-900: 29 35 42;
+            --c-brass-50: 251 244 228; --c-brass-100: 247 231 197; --c-brass-200: 242 214 155; --c-brass-300: 236 196 114; --c-brass-400: 231 180 74; --c-brass-500: 194 151 62; --c-brass-600: 157 122 50; --c-brass-700: 120 94 38; --c-brass-800: 86 76 51; --c-brass-900: 61 58 47;
+            --c-copper-50: 253 240 228; --c-copper-100: 250 223 198; --c-copper-200: 247 199 158; --c-copper-300: 243 176 117; --c-copper-400: 240 154 78; --c-copper-500: 202 129 66; --c-copper-600: 163 105 53; --c-copper-700: 125 80 41; --c-copper-800: 88 68 52; --c-copper-900: 63 54 48;
+            --c-verm-50: 255 237 237; --c-verm-100: 255 218 218; --c-verm-200: 255 191 191; --c-verm-300: 255 164 164; --c-verm-400: 255 138 138; --c-verm-500: 214 116 116; --c-verm-600: 173 94 94; --c-verm-700: 133 72 72; --c-verm-800: 92 64 69; --c-verm-900: 65 51 57;
+            --c-sage-50: 233 248 238; --c-sage-100: 208 240 219; --c-sage-200: 174 229 193; --c-sage-300: 140 218 167; --c-sage-400: 108 207 142; --c-sage-500: 91 174 119; --c-sage-600: 73 141 97; --c-sage-700: 56 108 74; --c-sage-800: 51 83 70; --c-sage-900: 42 63 58;
+            --c-petrol-50: 235 243 251; --c-petrol-100: 212 229 246; --c-petrol-200: 181 210 240; --c-petrol-300: 150 192 233; --c-petrol-400: 120 174 227; --c-petrol-500: 101 146 191; --c-petrol-600: 82 118 154; --c-petrol-700: 62 90 118; --c-petrol-800: 54 74 94; --c-petrol-900: 44 57 72;
+            --c-plum-50: 228 246 248; --c-plum-100: 198 235 240; --c-plum-200: 157 221 229; --c-plum-300: 115 207 218; --c-plum-400: 76 194 207; --c-plum-500: 64 163 174; --c-plum-600: 52 132 141; --c-plum-700: 40 101 108; --c-plum-800: 42 80 88; --c-plum-900: 37 60 68;
+            --slate-50: #f5f6f7; --slate-100: #e5e8eb; --slate-200: #cdd2d7; --slate-300: #b3bac1; --slate-400: #959ea7; --slate-500: #747e88; --slate-600: #4e5862; --slate-700: #3b444e; --slate-800: #2a323b; --slate-900: #1d232a;
 
             /* Tokens semánticos */
-            --accent: #e0a89c; --accent-strong: #f0c8bd; --accent-ink: #2b1614;
-            --accent-rgb: 224 168 156;
-            --info-rgb: 90 152 179; --ok-rgb: 91 171 128; --danger-rgb: 219 106 85;
-            --copper-rgb: 217 130 79; --plum-rgb: 160 123 187;
-            --focus-ring: rgba(240, 200, 189, 0.75);
+            --font-ui: '72', '72full', 'Inter', 'Segoe UI', Arial, sans-serif;
+            --font-mono: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Consolas, monospace;
+            --radius-sm: 0.25rem; --radius-md: 0.375rem; --radius-lg: 0.5rem;
+            --accent: #3b8fe5; --accent-strong: #8cc3f5; --accent-ink: #ffffff;
+            --accent-rgb: 59 143 229;
+            --info-rgb: 120 174 227; --ok-rgb: 108 207 142; --danger-rgb: 255 138 138;
+            --copper-rgb: 240 154 78; --plum-rgb: 76 194 207;
+            --focus-ring: rgba(59, 143, 229, 0.7);
 
-            --app-bg: #0b0e15;
-            --app-bg-glow: #141a26;
-            --app-text: #f4f5f7;
-            --theme-switch-track: rgba(30, 35, 45, 0.55);
-            --theme-switch-border: rgba(255, 255, 255, 0.12);
-            --theme-switch-thumb: #f4f5f7;
-            --card-bg-1: rgba(26, 31, 41, 0.88);
-            --card-bg-2: rgba(15, 18, 25, 0.94);
-            --card-border: rgba(255, 255, 255, 0.06);
-            --card-border-highlight: rgba(255, 255, 255, 0.08);
-            --card-shadow: 0 1px 0 0 rgba(255,255,255,0.035) inset, 0 20px 40px -14px rgba(0, 0, 0, 0.5), 0 4px 10px -4px rgba(0, 0, 0, 0.3);
-            --surface-1: rgba(30, 35, 45, 0.7);
-            --surface-1-soft: rgba(30, 35, 45, 0.5);
-            --surface-1-faint: rgba(30, 35, 45, 0.35);
-            --surface-2: rgba(14, 17, 24, 0.97);
-            --surface-2-soft: rgba(14, 17, 24, 0.6);
-            --field-bg: rgba(8, 10, 15, 0.55);
-            --field-border: rgba(255, 255, 255, 0.09);
-            --field-text: #e9ebef;
-            --nav-track-bg: rgba(22, 26, 35, 0.7);
-            --nav-track-border: rgba(224, 168, 156, 0.28);
-            --nav-pill-bg: rgba(224, 168, 156, 0.14);
-            --nav-pill-border: rgba(224, 168, 156, 0.5);
-            --nav-pill-text: #f7e3dc;
-            --table-head-bg: #151a24;
-            --table-row-alt: rgba(255, 255, 255, 0.018);
-            --table-row-hover: rgba(224, 168, 156, 0.06);
-            --scroll-thumb: #323844;
-            --scroll-thumb-hover: #474e5b;
+            --app-bg: #1d232a;
+            --app-bg-glow: #1d232a;
+            --app-text: #f5f6f7;
+            --shell-bg: #232a32;
+            --shell-border: rgba(255, 255, 255, 0.08);
+            --shell-text: #f5f6f7;
+            --shell-text-2: #b3bac1;
+            --shell-btn-hover: rgba(255, 255, 255, 0.08);
+            --theme-switch-track: #3b444e;
+            --theme-switch-border: rgba(255, 255, 255, 0.14);
+            --theme-switch-thumb: #f5f6f7;
+            --card-bg-1: #29313a;
+            --card-bg-2: #29313a;
+            --card-border: rgba(255, 255, 255, 0.08);
+            --card-border-highlight: rgba(255, 255, 255, 0.1);
+            --card-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.22);
+            --surface-1: #313a44;
+            --surface-1-soft: rgba(49, 58, 68, 0.7);
+            --surface-1-faint: rgba(49, 58, 68, 0.45);
+            --surface-2: #252c34;
+            --surface-2-soft: rgba(37, 44, 52, 0.75);
+            --field-bg: #232a32;
+            --field-border: rgba(255, 255, 255, 0.2);
+            --field-text: #f5f6f7;
+            --nav-track-bg: transparent;
+            --nav-track-border: rgba(255, 255, 255, 0.1);
+            --nav-pill-bg: rgba(59, 143, 229, 0.12);
+            --nav-pill-border: transparent;
+            --nav-pill-text: #8cc3f5;
+            --table-head-bg: #252c34;
+            --table-row-alt: rgba(255, 255, 255, 0.02);
+            --table-row-hover: rgba(59, 143, 229, 0.08);
+            --scroll-thumb: #4e5862;
+            --scroll-thumb-hover: #747e88;
         }
         html[data-theme="light"] {
-            --c-slate-50: 18 22 30; --c-slate-100: 28 33 43; --c-slate-200: 45 51 63; --c-slate-300: 67 74 87; --c-slate-400: 90 97 112; --c-slate-500: 115 121 133; --c-slate-600: 201 197 188; --c-slate-700: 223 219 210; --c-slate-800: 236 232 224; --c-slate-900: 249 247 243;
-            --c-brass-50: 90 42 44; --c-brass-100: 108 51 52; --c-brass-200: 108 51 52; --c-brass-300: 143 79 80; --c-brass-400: 143 79 80; --c-brass-500: 184 115 112; --c-brass-600: 163 96 95; --c-brass-700: 131 73 74; --c-brass-800: 244 222 219; --c-brass-900: 251 239 237;
-            --c-copper-50: 107 52 19; --c-copper-100: 131 64 26; --c-copper-200: 131 64 26; --c-copper-300: 164 80 31; --c-copper-400: 164 80 31; --c-copper-500: 194 101 46; --c-copper-600: 168 85 31; --c-copper-700: 138 69 25; --c-copper-800: 244 220 203; --c-copper-900: 250 236 226;
-            --c-verm-50: 116 39 26; --c-verm-100: 142 47 32; --c-verm-200: 142 47 32; --c-verm-300: 176 59 40; --c-verm-400: 176 59 40; --c-verm-500: 201 74 53; --c-verm-600: 176 59 40; --c-verm-700: 142 47 32; --c-verm-800: 245 215 208; --c-verm-900: 251 235 231;
-            --c-sage-50: 26 74 52; --c-sage-100: 34 92 65; --c-sage-200: 34 92 65; --c-sage-300: 44 115 82; --c-sage-400: 44 115 82; --c-sage-500: 61 138 100; --c-sage-600: 47 117 83; --c-sage-700: 36 93 66; --c-sage-800: 212 234 220; --c-sage-900: 234 245 238;
-            --c-petrol-50: 22 63 80; --c-petrol-100: 29 77 97; --c-petrol-200: 29 77 97; --c-petrol-300: 37 97 122; --c-petrol-400: 37 97 122; --c-petrol-500: 58 123 151; --c-petrol-600: 45 105 131; --c-petrol-700: 36 85 105; --c-petrol-800: 211 229 237; --c-petrol-900: 234 243 247;
-            --c-plum-50: 67 41 90; --c-plum-100: 84 54 107; --c-plum-200: 84 54 107; --c-plum-300: 106 69 133; --c-plum-400: 106 69 133; --c-plum-500: 128 92 158; --c-plum-600: 108 76 137; --c-plum-700: 87 61 111; --c-plum-800: 231 220 239; --c-plum-900: 244 238 248;
-            --slate-50: #12161e; --slate-100: #1c212b; --slate-200: #2d333f; --slate-300: #434a57; --slate-400: #5a6170; --slate-500: #737985; --slate-600: #c9c5bc; --slate-700: #dfdbd2; --slate-800: #ece8e0; --slate-900: #f9f7f3;
+            --c-slate-50: 29 33 37; --c-slate-100: 50 54 58; --c-slate-200: 65 70 75; --c-slate-300: 81 85 89; --c-slate-400: 106 109 112; --c-slate-500: 116 120 125; --c-slate-600: 195 200 205; --c-slate-700: 217 217 217; --c-slate-800: 235 237 238; --c-slate-900: 247 247 247;
+            --c-brass-50: 85 59 0; --c-brass-100: 110 76 0; --c-brass-200: 110 76 0; --c-brass-300: 141 98 0; --c-brass-400: 141 98 0; --c-brass-500: 162 126 46; --c-brass-600: 141 98 0; --c-brass-700: 110 76 0; --c-brass-800: 237 230 214; --c-brass-900: 247 244 237;
+            --c-copper-50: 106 47 0; --c-copper-100: 137 62 0; --c-copper-200: 137 62 0; --c-copper-300: 176 79 0; --c-copper-400: 176 79 0; --c-copper-500: 190 111 46; --c-copper-600: 176 79 0; --c-copper-700: 137 62 0; --c-copper-800: 242 227 214; --c-copper-900: 249 243 237;
+            --c-verm-50: 112 0 0; --c-verm-100: 146 0 0; --c-verm-200: 146 0 0; --c-verm-300: 187 0 0; --c-verm-400: 187 0 0; --c-verm-500: 199 46 46; --c-verm-600: 187 0 0; --c-verm-700: 146 0 0; --c-verm-800: 244 214 214; --c-verm-900: 250 237 237;
+            --c-sage-50: 10 76 37; --c-sage-100: 12 98 48; --c-sage-200: 12 98 48; --c-sage-300: 16 126 62; --c-sage-400: 16 126 62; --c-sage-500: 59 149 97; --c-sage-600: 16 126 62; --c-sage-700: 12 98 48; --c-sage-800: 217 234 224; --c-sage-900: 238 246 241;
+            --c-petrol-50: 28 60 91; --c-petrol-100: 37 78 118; --c-petrol-200: 37 78 118; --c-petrol-300: 47 100 151; --c-petrol-400: 47 100 151; --c-petrol-500: 84 128 170; --c-petrol-600: 47 100 151; --c-petrol-700: 37 78 118; --c-petrol-800: 222 230 238; --c-petrol-900: 240 244 248;
+            --c-plum-50: 9 70 77; --c-plum-100: 12 90 100; --c-plum-200: 12 90 100; --c-plum-300: 15 116 128; --c-plum-400: 15 116 128; --c-plum-500: 58 141 151; --c-plum-600: 15 116 128; --c-plum-700: 12 90 100; --c-plum-800: 217 233 235; --c-plum-900: 238 245 246;
+            --slate-50: #1d2125; --slate-100: #32363a; --slate-200: #41464b; --slate-300: #515559; --slate-400: #6a6d70; --slate-500: #74787d; --slate-600: #c3c8cd; --slate-700: #d9d9d9; --slate-800: #ebedee; --slate-900: #f7f7f7;
 
-            --accent: #a3605f; --accent-strong: #83494a; --accent-ink: #fff7f6;
-            --accent-rgb: 163 96 95;
-            --info-rgb: 45 105 131; --ok-rgb: 47 117 83; --danger-rgb: 176 59 40;
-            --copper-rgb: 168 85 31; --plum-rgb: 108 76 137;
-            --focus-ring: rgba(163, 96, 95, 0.6);
+            --accent: #0a6ed1; --accent-strong: #0854a0; --accent-ink: #ffffff;
+            --accent-rgb: 10 110 209;
+            --info-rgb: 47 100 151; --ok-rgb: 16 126 62; --danger-rgb: 187 0 0;
+            --copper-rgb: 176 79 0; --plum-rgb: 15 116 128;
+            --focus-ring: rgba(10, 110, 209, 0.55);
 
-            --app-bg: #f3f0e9;
-            --app-bg-glow: #fbfaf6;
-            --app-text: #12161e;
-            --theme-switch-track: rgba(255, 255, 255, 0.7);
-            --theme-switch-border: rgba(18, 22, 30, 0.12);
+            --app-bg: #f5f6f7;
+            --app-bg-glow: #f5f6f7;
+            --app-text: #32363a;
+            --shell-bg: #354a5f;
+            --shell-border: #354a5f;
+            --shell-text: #ffffff;
+            --shell-text-2: #d1d9e1;
+            --shell-btn-hover: rgba(255, 255, 255, 0.12);
+            --theme-switch-track: rgba(255, 255, 255, 0.16);
+            --theme-switch-border: rgba(255, 255, 255, 0.3);
             --theme-switch-thumb: #ffffff;
-            --card-bg-1: rgba(255, 254, 251, 0.94);
-            --card-bg-2: rgba(250, 248, 243, 0.96);
-            --card-border: rgba(18, 22, 30, 0.08);
-            --card-border-highlight: rgba(18, 22, 30, 0.07);
-            --card-shadow: 0 1px 0 0 rgba(255,255,255,0.9) inset, 0 12px 28px -18px rgba(40, 32, 18, 0.28), 0 2px 6px -3px rgba(40, 32, 18, 0.12);
-            --surface-1: rgba(255, 255, 255, 0.82);
-            --surface-1-soft: rgba(255, 255, 255, 0.66);
-            --surface-1-faint: rgba(223, 219, 210, 0.45);
-            --surface-2: rgba(252, 251, 248, 0.98);
-            --surface-2-soft: rgba(255, 255, 255, 0.8);
+            --card-bg-1: #ffffff;
+            --card-bg-2: #ffffff;
+            --card-border: #e4e6e8;
+            --card-border-highlight: #e4e6e8;
+            --card-shadow: 0 0 0.125rem 0 rgba(0, 0, 0, 0.08), 0 0.125rem 0.5rem 0 rgba(0, 0, 0, 0.06);
+            --surface-1: #ffffff;
+            --surface-1-soft: rgba(255, 255, 255, 0.85);
+            --surface-1-faint: rgba(0, 0, 0, 0.035);
+            --surface-2: #ffffff;
+            --surface-2-soft: rgba(255, 255, 255, 0.92);
             --field-bg: #ffffff;
-            --field-border: rgba(18, 22, 30, 0.14);
-            --field-text: #1c212b;
-            --nav-track-bg: rgba(255, 255, 255, 0.7);
-            --nav-track-border: rgba(163, 96, 95, 0.3);
-            --nav-pill-bg: #1c212b;
-            --nav-pill-border: rgba(163, 96, 95, 0.55);
-            --nav-pill-text: #faeee9;
-            --table-head-bg: #f1ede5;
-            --table-row-alt: rgba(18, 22, 30, 0.018);
-            --table-row-hover: rgba(163, 96, 95, 0.07);
-            --scroll-thumb: #cfcac0;
-            --scroll-thumb-hover: #b3ada1;
+            --field-border: #b0b6bc;
+            --field-text: #32363a;
+            --nav-track-bg: transparent;
+            --nav-track-border: #d9d9d9;
+            --nav-pill-bg: rgba(10, 110, 209, 0.06);
+            --nav-pill-border: transparent;
+            --nav-pill-text: #0a6ed1;
+            --table-head-bg: #f2f3f4;
+            --table-row-alt: rgba(0, 0, 0, 0.015);
+            --table-row-hover: rgba(10, 110, 209, 0.05);
+            --scroll-thumb: #c3c8cd;
+            --scroll-thumb-hover: #9aa1a8;
         }
         html, body { transition: background-color 0.4s ease, color 0.4s ease; }
         @media (prefers-reduced-motion: reduce) {
@@ -431,7 +443,7 @@
             background: linear-gradient(160deg, rgb(var(--accent-rgb) / 0.14), rgba(255,255,255,0) 45%);
         }
         .rmd-panel-title {
-            font-family: 'Playfair Display', Georgia, serif;
+            font-family: var(--font-ui);
             font-size: 1.12rem; font-weight: 700; letter-spacing: 0.005em;
             color: var(--app-text);
         }
@@ -538,7 +550,7 @@
 
         .title-heading { display: flex; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0.35em; }
         .title-line {
-            font-family: 'Playfair Display', Georgia, serif;
+            font-family: var(--font-ui);
             font-weight: 700; text-transform: none;
             letter-spacing: 0; line-height: 1.1;
             font-size: 1.3rem;
@@ -776,8 +788,8 @@
         .chip-sap--aut  { color: rgb(var(--ok-rgb));     background: rgb(var(--ok-rgb) / 0.12);     border-color: rgb(var(--ok-rgb) / 0.35); }
         /* Junto al chip: antigüedad del pendiente (días desde la Fecha Registro del RMD que decide la etapa) y, en las
            etapas autorizadas a mano, cuándo se autorizaron. */
-        :root { --semaforo-ambar-rgb: 245 180 40; --aviso-bg: #151a23; }
-        html[data-theme="light"] { --semaforo-ambar-rgb: 180 83 9; --aviso-bg: #fffefb; }
+        :root { --semaforo-ambar-rgb: 231 180 74; --aviso-bg: #29313a; }
+        html[data-theme="light"] { --semaforo-ambar-rgb: 176 79 0; --aviso-bg: #ffffff; }
         .chip-sap-fila { display: inline-flex; align-items: center; gap: 0.3rem; max-width: 100%; }
         .edad-pend { font-size: 9.5px; line-height: 1.3; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--slate-400); white-space: nowrap; cursor: help; }
         .edad-pend--media { color: rgb(var(--semaforo-ambar-rgb)); }
@@ -836,13 +848,7 @@
 
         /* Colores un poco más vivos (septiembre de 2026): misma paleta y mismos tonos, con ~25 % más de saturación, y el
            texto secundario (slate 300-500) apenas más claro. Solo en modo oscuro, que era el que se veía opaco. */
-        :root:not([data-theme="light"]) {
-            --c-brass-50: 253 244 242; --c-brass-100: 251 228 222; --c-brass-200: 246 208 198; --c-brass-300: 239 180 167; --c-brass-400: 232 162 148; --c-brass-500: 210 133 118; --c-brass-600: 176 105 93; --c-brass-700: 139 81 72; --c-brass-800: 100 58 52; --c-brass-900: 67 40 36; --c-copper-50: 254 240 232; --c-copper-100: 252 219 195; --c-copper-200: 248 187 146; --c-copper-300: 244 152 97; --c-copper-400: 234 125 62; --c-copper-500: 209 102 39; --c-copper-600: 172 81 30; --c-copper-700: 135 64 25; --c-copper-800: 99 48 21; --c-copper-900: 67 33 17; --c-verm-50: 254 238 234; --c-verm-100: 252 211 202; --c-verm-200: 248 171 155; --c-verm-300: 244 129 106; --c-verm-400: 236 94 68; --c-verm-500: 214 69 44; --c-verm-600: 177 55 35; --c-verm-700: 140 44 29; --c-verm-800: 103 34 24; --c-verm-900: 69 24 18; --c-sage-50: 237 248 241; --c-sage-100: 208 238 219; --c-sage-200: 163 222 186; --c-sage-300: 119 203 154; --c-sage-400: 81 181 127; --c-sage-500: 57 155 106; --c-sage-600: 45 124 85; --c-sage-700: 36 97 68; --c-sage-800: 28 72 54; --c-sage-900: 19 50 38; --c-petrol-50: 236 246 249; --c-petrol-100: 206 232 242; --c-petrol-200: 162 208 226; --c-petrol-300: 116 182 209; --c-petrol-400: 79 156 190; --c-petrol-500: 54 131 166; --c-petrol-600: 42 105 135; --c-petrol-700: 34 81 105; --c-petrol-800: 26 60 77; --c-petrol-900: 17 41 55; --c-plum-50: 245 239 249; --c-plum-100: 231 214 241; --c-plum-200: 209 179 229; --c-plum-300: 185 143 213; --c-plum-400: 161 115 195; --c-plum-500: 135 90 171; --c-plum-600: 109 71 140; --c-plum-700: 84 56 108; --c-plum-800: 61 41 79; --c-plum-900: 42 28 55;
-            --accent-rgb: 232 162 148; --info-rgb: 79 156 190; --ok-rgb: 81 181 127; --danger-rgb: 236 94 68; --copper-rgb: 234 125 62; --plum-rgb: 161 115 195;
-            --accent: #e8a294; --accent-strong: #f6c4b7;
-            --c-slate-300: 190 196 205; --slate-300: #bec4cd; --c-slate-400: 150 157 170; --slate-400: #969daa; --c-slate-500: 111 120 135; --slate-500: #6f7887;
-            --card-border: rgba(255, 255, 255, 0.075);
-        }
+        /* (El ajuste de tonos del modo oscuro quedó dentro del sistema de color, arriba.) */
         /* El Estatus elegido (recuadro de la etapa) se lee de un vistazo: además de la barra izquierda, un tinte suave de
            su color y el texto en ese tono. */
         .etapa-estatus-select.est-pendiente-pro { background: rgb(var(--accent-rgb) / 0.13); color: rgb(var(--accent-rgb)); }
@@ -1736,8 +1742,15 @@
          guardados desde Supabase al arrancar. Se oculta automáticamente en
          cuanto termina la carga inicial (ver DOMContentLoaded al final). -->
     <div id="pageLoaderOverlay" style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:var(--app-bg);">
-        <div class="page-loader-dots" aria-label="Cargando..." role="status">
-            <span></span><span></span><span></span>
+        <div class="app-loader-barra" aria-hidden="true"></div>
+        <div class="app-loader" role="status" aria-live="polite">
+            <div class="app-loader-marca" aria-hidden="true">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 3.5H6.8A1.3 1.3 0 005.5 4.8v14.4a1.3 1.3 0 001.3 1.3h5.7"/><path d="M13.5 3.5L18.5 8.5V12"/><path d="M13.5 3.5v5h5"/><path d="M8.5 11.5h5.5M8.5 14.5h3"/><circle cx="17.2" cy="17.2" r="3.6"/><path d="M15.7 17.3l1.1 1.1 2-2.2"/></svg>
+            </div>
+            <div class="app-loader-titulo">RMD Pendientes de Autorización</div>
+            <div class="app-loader-sub">Programa de producción y caracterizaciones · Plantas Ate y Lima</div>
+            <div class="page-loader-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="app-loader-txt">Cargando datos…</div>
         </div>
     </div>
 
@@ -1748,7 +1761,7 @@
     <div id="grain-overlay"></div>
 
     <!-- Header -->
-    <header class="gsap-header flex flex-col md:flex-row justify-between items-start md:items-center gap-3 md:gap-0 relative z-10 opacity-0" style="padding: 0.25rem 0;">
+    <header class="app-shell gsap-header flex flex-col md:flex-row justify-between items-start md:items-center gap-3 md:gap-0 relative z-10 opacity-0">
         <div class="flex items-center gap-3.5">
             <div class="brand-mark" aria-hidden="true">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 3.5H6.8A1.3 1.3 0 005.5 4.8v14.4a1.3 1.3 0 001.3 1.3h5.7"/><path d="M13.5 3.5L18.5 8.5V12"/><path d="M13.5 3.5v5h5"/><path d="M8.5 11.5h5.5M8.5 14.5h3"/><circle cx="17.2" cy="17.2" r="3.6"/><path d="M15.7 17.3l1.1 1.1 2-2.2"/></svg>
@@ -5240,8 +5253,8 @@ function findProductionHeaderRowIndex(rows, maxScanRows = 12) {
         // arcoíris saturado por defecto de Tailwind. Se leen bien sobre
         // fondo oscuro y claro, y el texto blanco de los badges mantiene
         // contraste.
-        const colorMap = { 'SOL': '#4f8fab', 'PEF': '#8f6fb0', 'ACO': '#c9958c', 'SOL HORM': '#c65f4b', 'SOL COLOR': '#c97a45', 'CAP BLAN': '#a88f86', 'INY': '#4f9c75', 'SEM HORM': '#3f9490', 'COS': '#6f78b4', 'SEM': '#6d9a55', 'MEN': '#9c8866', 'REA': '#727b8a' };
-const areaColorPalette = ['#4f8fab', '#8f6fb0', '#c9958c', '#c65f4b', '#c97a45', '#a88f86', '#4f9c75', '#3f9490', '#6f78b4', '#6d9a55', '#9c8866', '#b0657e', '#5a7fa0', '#a07a52', '#7f9a8a', '#9a6f9a', '#b8877a', '#588f6a', '#7a6aa8', '#8a9a7a'];
+        const colorMap = { 'SOL': '#5899da', 'PEF': '#7d6bc4', 'ACO': '#e8743b', 'SOL HORM': '#bb5a5a', 'SOL COLOR': '#d9a33b', 'CAP BLAN': '#8a9ba8', 'INY': '#19a979', 'SEM HORM': '#13a4b4', 'COS': '#5e6ad2', 'SEM': '#6c9a3f', 'MEN': '#a08a5c', 'REA': '#727b8a' };
+const areaColorPalette = ['#5899da', '#7d6bc4', '#e8743b', '#bb5a5a', '#d9a33b', '#8a9ba8', '#19a979', '#13a4b4', '#5e6ad2', '#6c9a3f', '#a08a5c', '#2f6497', '#4c8a8a', '#b07c3c', '#6f8f7e', '#7a7fb0', '#c0884f', '#3f8f5f', '#6a5fa8', '#8a9a6a'];
 const dynamicAreaColors = {};
 function hashStringToIndex(str, mod) {
     let hash = 0;
@@ -6485,7 +6498,7 @@ function buildDateColumnMapPlanta1(headerRow, weekLabelRow, hiddenCols) {
             const gradient = ctx.getContext('2d').createLinearGradient(0, 0, 0, 260);
             // Color de la serie tomado del acento de la app (oro rosa), que
             // cambia de tono entre modo oscuro y claro.
-            const acentoRgb = (getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb') || '224 168 156').trim().split(/\s+/).join(', ');
+            const acentoRgb = (getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb') || '59 143 229').trim().split(/\s+/).join(', ');
             gradient.addColorStop(0, `rgba(${acentoRgb}, 0.38)`);
             gradient.addColorStop(1, `rgba(${acentoRgb}, 0.0)`);
 
@@ -11724,7 +11737,7 @@ async function maybeAutoStartTour() {
 
 
     <!-- ================= Festividades (Perú) =================
-         En los días previos a cada fiesta (como máximo 2 semanas antes): el color de marca (oro rosa) pasa al de la celebración, junto a la marca aparece
+         En los días previos a cada fiesta (como máximo 2 semanas antes): el color de acento (azul) pasa al de la celebración, junto a la marca aparece
          una insignia y, al abrir la página, un guiño animado de unos segundos (una vez al día; se repite al pulsar la
          insignia) con un brillo en el título. Fuera de las fiestas todo queda como siempre. Sin animaciones con
          «reducir movimiento». Fechas con la hora de Lima. El núcleo (calendario, paleta, insignias y guiños) es el mismo
@@ -11732,8 +11745,8 @@ async function maybeAutoStartTour() {
          Vista previa: ?fiesta=anionuevo|sanvalentin|mujer|madre|quimico|padre|patrias|halloween|navidad (?fiesta=no la apaga). -->
     <style>
         /* «Pendiente Pro» conserva su color propio aunque cambie el de marca */
-        :root { --pend-pro-rgb: 232 162 148; }
-        html[data-theme="light"] { --pend-pro-rgb: 163 96 95; }
+        :root { --pend-pro-rgb: 157 147 232; }
+        html[data-theme="light"] { --pend-pro-rgb: 93 80 186; }
         .etapa-estatus-select.est-pendiente-pro { background: rgb(var(--pend-pro-rgb) / 0.13); color: rgb(var(--pend-pro-rgb)); border-left: 3px solid rgb(var(--pend-pro-rgb)); }
 
         .fz-insignia { position: absolute; left: 1.75rem; top: -0.7rem; width: 1.75rem; height: 1.75rem; z-index: 3; cursor: pointer; border: 0; padding: 0; background: none;
@@ -11797,19 +11810,17 @@ async function maybeAutoStartTour() {
           const n = faltan(f), con = f.plural ? 'las ' + f.nombre : /^Día /.test(f.nombre) ? 'el ' + f.nombre : f.nombre;
           return n > 1 ? `Faltan ${n} días para ${con}` : n === 1 ? `Mañana: ${f.plural ? f.nombre : con.replace(/^el /, '')}` : felicitacion(f);
         }
-        // ---------- Paleta: 10 tonos de la familia de marca (oro rosa) desde el color de la fiesta ----------
+        // ---------- Paleta: el acento de la página desde el color de la fiesta ----------
         const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
         const mezcla = (c, o, t) => c.map((x, i) => Math.round(x + (o[i] - x) * t));
         const B = [255, 255, 255], N = [0, 0, 0], txt = (c) => c.join(' '), hex = (c) => '#' + c.map((x) => x.toString(16).padStart(2, '0')).join(''), rgba = (c, a) => `rgba(${c.join(', ')}, ${a})`;
         function paleta(f, claro) {
           const c = rgb(f.base[claro ? 1 : 0]), v = {};
-          const esc = claro ? [mezcla(c, N, 0.45), mezcla(c, N, 0.33), mezcla(c, N, 0.33), mezcla(c, N, 0.12), mezcla(c, N, 0.12), mezcla(c, B, 0.14), c, mezcla(c, N, 0.2), mezcla(c, B, 0.85), mezcla(c, B, 0.93)]
-            : [mezcla(c, B, 0.93), mezcla(c, B, 0.8), mezcla(c, B, 0.62), mezcla(c, B, 0.3), c, mezcla(c, N, 0.1), mezcla(c, N, 0.25), mezcla(c, N, 0.41), mezcla(c, N, 0.57), mezcla(c, N, 0.71)];
-          [50, 100, 200, 300, 400, 500, 600, 700, 800, 900].forEach((n, i) => { v[`--c-brass-${n}`] = txt(esc[i]); });
+          // Desde el estilo empresarial (29/11/2026) la familia ámbar es la de los avisos y ya no la de marca: la fiesta solo
+          // cambia el acento (botones principales, pestaña activa, foco), así los avisos conservan su color.
           v['--accent'] = hex(c); v['--accent-strong'] = hex(claro ? mezcla(c, N, 0.2) : mezcla(c, B, 0.45)); v['--accent-rgb'] = txt(c);
           v['--focus-ring'] = rgba(claro ? c : mezcla(c, B, 0.45), claro ? 0.6 : 0.75);
-          v['--nav-track-border'] = rgba(c, claro ? 0.3 : 0.28); v['--nav-pill-border'] = rgba(c, claro ? 0.55 : 0.5);
-          v['--nav-pill-text'] = hex(mezcla(c, B, claro ? 0.9 : 0.85)); if (!claro) v['--nav-pill-bg'] = rgba(c, 0.14);
+          v['--nav-pill-text'] = hex(claro ? c : mezcla(c, B, 0.45)); v['--nav-pill-bg'] = rgba(c, claro ? 0.06 : 0.12);
           v['--table-row-hover'] = rgba(c, 0.06);
           return v;
         }
@@ -13127,6 +13138,245 @@ async function maybeAutoStartTour() {
         @media (max-width: 560px) {
             :is(#tab-status, #prodAcumulado) .flx { column-gap:14px; }
             :is(#tab-status, #prodAcumulado) .flx .sts-rama { gap:10px; }
+        }
+    </style>
+    <style id="estilo-empresarial">
+        /* ==================== ESTILO EMPRESARIAL (29/11/2026) ====================
+           Capa final de estilo, inspirada en SAP Fiori 3 (la misma familia que el portal RMD de SAP), IBM Carbon y
+           Microsoft Fluent: barra superior tipo «shell», pestañas con subrayado, superficies lisas con borde de 1 px y
+           sombra corta, radios de 4–8 px, tipografía sin serifas y movimientos breves sin rebote. Va al final para
+           ganarle a los estilos anteriores sin tocar el HTML que generan los cálculos. */
+
+        /* ---- Tipografía ---- */
+        html, body, button, input, select, textarea { font-family: var(--font-ui); }
+        body { background-image: none; font-feature-settings: 'cv11', 'ss01'; letter-spacing: -0.003em; }
+        .font-mono, .mat-code, code, kbd, pre { font-family: var(--font-mono); }
+
+        /* ---- Barra superior (shell) ---- */
+        header.app-shell {
+            margin: -0.75rem -0.75rem 0 !important; padding: 0.55rem 0.75rem !important;
+            background: var(--shell-bg); color: var(--shell-text);
+            border-bottom: 1px solid var(--shell-border);
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+            min-height: 3.25rem;
+        }
+        @media (min-width: 768px) { header.app-shell { margin: -1.25rem -1.25rem 0 !important; padding: 0.55rem 1.25rem !important; } }
+        .app-shell .brand-mark {
+            width: 2rem; height: 2rem; border-radius: var(--radius-md);
+            background: #0a6ed1; border: 0; box-shadow: none;
+        }
+        .app-shell .brand-mark svg { width: 1.2rem; height: 1.2rem; color: #ffffff; }
+        .app-shell .title-heading { align-items: baseline; gap: 0.4em; }
+        .title-line { font-family: var(--font-ui); letter-spacing: -0.01em; line-height: 1.2; }
+        .app-shell .title-line { font-size: 1rem !important; }
+        .app-shell .title-line-primary { color: var(--shell-text); font-weight: 700; }
+        .app-shell .title-line-accent { color: var(--shell-text-2); font-weight: 400; font-style: normal; }
+        .app-shell .btn-clear {
+            background: transparent; color: var(--shell-text); border: 1px solid transparent; box-shadow: none;
+            backdrop-filter: none; border-radius: var(--radius-md); min-height: 2.25rem;
+        }
+        .app-shell .btn-clear:hover { background: var(--shell-btn-hover); border-color: transparent; color: var(--shell-text); transform: none; }
+        .app-shell .btn-clear svg { color: currentColor !important; }
+        .app-shell .theme-switch { backdrop-filter: none; box-shadow: none; }
+        .app-shell .theme-switch-icon-moon { color: var(--shell-text-2); }
+        .app-shell .theme-switch-icon-sun { color: #ffd166; }
+        .app-shell .fz-insignia { top: 0.1rem; left: 0.35rem; width: 1.4rem; height: 1.4rem; }
+        @media (max-width: 767px) {
+            header.app-shell { flex-direction: row; align-items: center; gap: 0.5rem; }
+            .app-shell .title-line { font-size: 0.9rem !important; }
+            .app-shell .title-line-accent { display: none; }
+            .app-shell > div:last-child { width: auto; margin-left: auto; justify-content: flex-end; gap: 0.25rem; }
+            .app-shell .btn-clear.flex-1 { flex: 0 0 auto; }
+        }
+        .supabase-status-corner, .backup-corner { opacity: 0.85; }
+
+        /* ---- Pestañas (subrayado, como IconTabBar de Fiori) ---- */
+        #tab-nav-row { border-bottom: 1px solid var(--nav-track-border); margin-top: 0.25rem; }
+        .gooey-nav-container { background: transparent; border-radius: 0; backdrop-filter: none; -webkit-backdrop-filter: none; }
+        .gooey-nav-container nav ul { border: 0; border-radius: 0; padding: 0; gap: 0; overflow: visible; }
+        .gooey-nav-container nav ul li { border-radius: 0; }
+        .gooey-nav-container nav ul li a {
+            border-radius: 0; padding: 0.8rem 1rem 0.75rem; font-size: 0.75rem; font-weight: 600;
+            letter-spacing: 0.04em; text-transform: uppercase; transition: color 0.15s ease, background-color 0.15s ease;
+        }
+        .gooey-nav-container nav ul li:hover a { background: var(--table-row-hover); }
+        .gooey-nav-container nav ul li a svg, .gooey-nav-container nav ul li:hover a svg { transform: none; transition: none; }
+        .gooey-nav-container nav ul li:hover { color: var(--app-text); }
+        .gooey-nav-container nav ul li.active { color: var(--nav-pill-text); font-weight: 700; }
+        .gooey-nav-pill {
+            background: var(--nav-pill-bg); border: 0; border-radius: 0;
+            box-shadow: inset 0 -3px 0 var(--accent);
+            transition: left 0.2s cubic-bezier(0.2, 0, 0, 1), width 0.2s cubic-bezier(0.2, 0, 0, 1), transform 0.2s cubic-bezier(0.2, 0, 0, 1);
+        }
+        @media (max-width: 768px) { .gooey-nav-container nav ul li a { padding: 0.65rem 0.7rem; } }
+
+        /* ---- Tarjetas y superficies ---- */
+        .card {
+            background: var(--card-bg-1); border-radius: var(--radius-lg); border: 1px solid var(--card-border);
+            box-shadow: var(--card-shadow); transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        .card::before { display: none; }
+        .card-hover:hover { transform: none; box-shadow: var(--card-shadow), 0 0 0 1px rgb(var(--accent-rgb) / 0.25); border-color: rgb(var(--accent-rgb) / 0.35); }
+        .card-rmd-highlight, .card-forecast-highlight {
+            background: var(--card-bg-1); border: 1px solid var(--card-border);
+            box-shadow: inset 0 3px 0 0 var(--accent), var(--card-shadow); animation: none;
+        }
+        .card-rmd-highlight::before, .card-forecast-highlight::before { display: none; }
+        .rmd-panel-title { font-family: var(--font-ui); font-size: 1.05rem; font-weight: 700; letter-spacing: -0.01em; }
+        .rmd-icon-badge, .forecast-icon-badge, :is(#tab-status, #prodAcumulado) .sts-marca-icono {
+            background: rgb(var(--accent-rgb) / 0.1); border: 0; color: var(--accent); border-radius: var(--radius-md);
+        }
+        .rmd-panel-count { border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-ink); }
+        .rmd-pendientes-highlight { background: rgb(var(--accent-rgb) / 0.07); border: 1px solid rgb(var(--accent-rgb) / 0.4); box-shadow: inset 0 -2px 0 var(--accent); }
+        .summary-card { background: var(--card-bg-1); border-radius: var(--radius-lg); }
+        .summary-card::before { display: none; }
+        .val-kpi, .bg-slate-900\/50, .bg-slate-900\/40, .bg-slate-900\/30 { border-radius: var(--radius-md); }
+        .kpi-filter.active-filter { background: rgb(var(--accent-rgb) / 0.08); border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+        .spotlight, .tilt-card:hover .spotlight { display: none; }
+        .skeleton::after { animation-duration: 1.4s; }
+        .rounded-xl { border-radius: var(--radius-lg); }
+        .rounded-lg { border-radius: var(--radius-md); }
+
+        /* ---- Botones ---- */
+        .btn-clear {
+            background: var(--surface-1); color: var(--app-text); border: 1px solid var(--field-border);
+            box-shadow: none; backdrop-filter: none; border-radius: var(--radius-md);
+            transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+        }
+        .btn-clear:hover { transform: none; background: rgb(var(--accent-rgb) / 0.06); border-color: var(--accent); color: var(--app-text); }
+        .sts-btn, .acu-btn, .rmd-action-btn, .copy-btn {
+            border-radius: var(--radius-md); box-shadow: none;
+            transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+        }
+        .sts-btn, .acu-btn { background: var(--surface-1); border-color: var(--field-border); color: var(--accent); }
+        html[data-theme="light"] .sts-btn, html[data-theme="light"] .acu-btn { border-color: #89919a; color: var(--accent); }
+        .sts-btn:hover, .acu-btn:hover { background: rgb(var(--accent-rgb) / 0.07); border-color: var(--accent); }
+        .sts-btn:active { transform: none; background: rgb(var(--accent-rgb) / 0.14); }
+        .sts-btn-primario, .acu-btn-primario,
+        html[data-theme="light"] .sts-btn-primario, html[data-theme="light"] .acu-btn-primario { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+        .sts-btn-primario:hover, .acu-btn-primario:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+        :root:not([data-theme="light"]) .sts-btn-primario:hover, :root:not([data-theme="light"]) .acu-btn-primario:hover { background: #2a7fd6; border-color: #2a7fd6; }
+        .rmd-action-btn { color: var(--app-text); background: var(--surface-1); border-color: var(--field-border); }
+        .rmd-action-btn:active { transform: none; }
+        .active\:scale-95:active { transform: none; }
+
+        /* ---- Filtros (fichas) ---- */
+        .filter-pill {
+            border-radius: var(--radius-md); background: var(--surface-1); border: 1px solid var(--field-border); color: var(--slate-300);
+            transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+        }
+        .filter-pill:hover { transform: none; background: rgb(var(--accent-rgb) / 0.06); border-color: var(--accent); color: var(--app-text); }
+        .filter-pill.active { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); box-shadow: none; font-weight: 600; }
+        .filter-pill.active .pill-count { background: rgba(255, 255, 255, 0.22); }
+        .hist-prod-tab { border-radius: var(--radius-md); }
+        .drop-zone-mini { border-radius: var(--radius-md); }
+        .drop-zone-mini:hover { transform: none; }
+        .date-filter-chip, .info-badge, .urg-chip, .frescura-sap { border-radius: var(--radius-sm); }
+
+        /* Botones segmentados (planta, filtros de Forecast): uno solo resaltado, con el acento */
+        .planta-selector, #forecastPlantaSelector, #forecastMonthModeSelector { border-radius: var(--radius-md); border-color: var(--field-border); background: var(--surface-1); }
+        .planta-btn, .forecast-filter-btn { border-radius: var(--radius-sm); transition: background-color 0.15s ease, color 0.15s ease; }
+        .planta-btn.active, .planta-btn[data-planta="consolidado"].active, .forecast-filter-btn.active {
+            background: var(--accent); color: var(--accent-ink); box-shadow: none;
+        }
+
+        /* ---- Campos ---- */
+        .field-input, .sts-campo, .acu-campo, .etapa-estatus-select, .filtro-etapa-select, .pfc-buscar,
+        #tab-status .fto-barra input[type="date"] { border-radius: var(--radius-sm); }
+        .field-input:focus, .acu-campo:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+        :focus-visible { outline-color: var(--accent); }
+
+        /* ---- Tablas ---- */
+        #tablaPendientesWrapper { border-color: var(--card-border) !important; background: var(--card-bg-1); border-radius: var(--radius-md); }
+        #tablaPendientes thead th, #tablaPendientesForecast thead th, .acu-tabla th {
+            color: var(--slate-400); font-weight: 600; letter-spacing: 0.04em;
+            box-shadow: inset 0 -1px 0 var(--card-border-highlight);
+        }
+        #tablaPendientesBody > tr > td:first-child { box-shadow: inset 3px 0 0 rgb(var(--danger-rgb) / 0.85); }
+        .acu-tabla-wrap { border-radius: var(--radius-md); }
+
+        /* ---- Ventanas (SweetAlert) y menús ---- */
+        .swal2-popup { border-radius: var(--radius-lg) !important; backdrop-filter: none; box-shadow: 0 0.625rem 1.875rem rgba(0, 0, 0, 0.25); font-family: var(--font-ui); }
+        .swal2-styled.swal2-confirm { background-color: var(--accent) !important; border-radius: var(--radius-md) !important; box-shadow: none !important; }
+        .swal2-styled.swal2-cancel, .swal2-styled.swal2-deny { border-radius: var(--radius-md) !important; box-shadow: none !important; }
+        .swal2-styled:focus { box-shadow: 0 0 0 2px var(--focus-ring) !important; }
+        .bd-dialog-option, .rmd-menu, .popup-fecha-aut, .popup-filtro-cabecera { border-radius: var(--radius-lg); }
+        .popup-fecha-aut, .popup-filtro-cabecera { background: var(--surface-2); }
+
+        .swal2-styled { font-size: 0.875rem !important; font-weight: 600 !important; padding: 0.55rem 1.1rem !important; }
+        .swal2-styled.swal2-deny, .swal2-styled.swal2-cancel { background-color: var(--surface-1) !important; color: var(--accent) !important; border: 1px solid var(--field-border) !important; }
+        html[data-theme="light"] .swal2-styled.swal2-deny, html[data-theme="light"] .swal2-styled.swal2-cancel { border-color: #89919a !important; }
+
+        /* Ventana de detalle de cada número (INDICADORES): colores del tema. Antes eran fijos del modo oscuro y en modo
+           claro las filas quedaban casi invisibles (texto claro sobre fondo blanco). */
+        .sts-det { color: var(--slate-300); }
+        .sts-det-sub, .sts-det-explica, .sts-det-n, .sts-det-vacio { color: var(--slate-400); }
+        .sts-det-aviso { color: rgb(var(--semaforo-ambar-rgb)); background: rgb(var(--semaforo-ambar-rgb) / 0.08); border-color: rgb(var(--semaforo-ambar-rgb) / 0.35); border-radius: var(--radius-md); }
+        .sts-det-buscar { border-color: var(--field-border); background: var(--field-bg); color: var(--field-text); border-radius: var(--radius-sm); }
+        .sts-det-buscar:focus-visible { outline-color: var(--accent); }
+        .sts-det-wrap { border-color: var(--card-border); border-radius: var(--radius-md); }
+        .sts-det-tabla th { background: var(--table-head-bg); color: var(--slate-400); box-shadow: inset 0 -1px 0 var(--card-border-highlight); }
+        .sts-det-tabla td { border-top-color: var(--card-border); color: var(--app-text); }
+        .sts-det-tabla tr:hover td { background: var(--table-row-hover); }
+        .sts-det-tabla td.obs { color: var(--slate-300); }
+        .sts-det-estado { background: var(--surface-1-faint); border-radius: var(--radius-sm); }
+        .sts-det-estado.ok { background: rgb(var(--ok-rgb) / 0.14); color: rgb(var(--ok-rgb)); }
+
+        /* Textos con color fijo del modo oscuro dentro de ventanas y avisos: en modo claro toman el color del tema. */
+        html[data-theme="light"] :is([style*="color:#f8fafc"], [style*="color: #f8fafc"], [style*="color:#e2e8f0"], [style*="color:#e7ebf0"], [style*="color:#cbd5e1"]) { color: var(--app-text) !important; }
+        html[data-theme="light"] [style*="color:#94a3b8"] { color: var(--slate-400) !important; }
+        html[data-theme="light"] [style*="color:#fbbf24"] { color: rgb(var(--semaforo-ambar-rgb)) !important; }
+        html[data-theme="light"] :is([style*="color:#6ee7b7"], [style*="color:#c8e6d4"]) { color: rgb(var(--ok-rgb)) !important; }
+        html[data-theme="light"] [style*="color:#93c5fd"] { color: rgb(var(--info-rgb)) !important; }
+        html[data-theme="light"] [style*="color:#fca5a5"] { color: rgb(var(--danger-rgb)) !important; }
+        html[data-theme="light"] textarea[style*="background:#1c2128"] { background: var(--field-bg) !important; color: var(--field-text) !important; border: 1px solid var(--field-border); }
+
+        /* ---- INDICADORES / BACKLOG ---- */
+        :is(#tab-status, #prodAcumulado) .sts-card { border-radius: var(--radius-lg); }
+        :is(#tab-status, #prodAcumulado) .sts-titulo { font-size: 18px; font-weight: 700; }
+        :is(#tab-status, #prodAcumulado) .sts-campo { height: 34px; border-radius: var(--radius-sm); }
+        .sts-btn { height: 34px; }
+        :is(#tab-status, #prodAcumulado) .sts-esqueleto div { border-radius: var(--radius-lg); }
+        :is(#tab-status, #prodAcumulado) .flx .sts-caja {
+            border-radius: var(--radius-lg); background: var(--card-bg-1); border: 1px solid rgba(var(--c) / 0.35);
+            box-shadow: var(--card-shadow); font-weight: 600;
+        }
+        :is(#tab-status, #prodAcumulado) .flx .sts-caja::before { background: rgb(var(--c)); opacity: 0.9; height: 3px; }
+        :is(#tab-status, #prodAcumulado) .flx .sts-caja::after { display: none; }
+        :is(#tab-status, #prodAcumulado) .flx .sts-caja.cero { --c: 137 145 154; }
+        :is(#tab-status, #prodAcumulado) .flx .sts-caja.cero::before { opacity: 0.35; }
+        :is(#tab-status, #prodAcumulado) .flx button.sts-caja:hover { transform: none; border-color: rgb(var(--c)); box-shadow: var(--card-shadow), 0 0 0 1px rgb(var(--c) / 0.5); }
+
+        /* Etiquetas del Backlog: insignias planas (sin giro ni esquina doblada) */
+        #tab-backlog .bkl-sticker { transform: none !important; border-radius: var(--radius-sm); letter-spacing: 0.05em; font-weight: 700; }
+        #tab-backlog .bkl-sticker::after { display: none; }
+        #tab-backlog .bkl-sticker.prog, html[data-theme="light"] #tab-backlog .bkl-sticker.prog {
+            background: rgb(var(--c-brass-800)); color: rgb(var(--c-brass-100)); box-shadow: inset 0 0 0 1px rgb(var(--c-brass-400) / 0.45);
+        }
+
+        /* ---- Movimiento: breve y sin rebote ---- */
+        .theme-switch-thumb { transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1), background 0.2s ease; }
+        .pp-group-status { animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+
+        /* ---- Pantalla de carga ---- */
+        #pageLoaderOverlay { background: var(--app-bg) !important; }
+        .app-loader { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; padding: 2rem; text-align: center; }
+        .app-loader-marca { display: grid; place-items: center; width: 3rem; height: 3rem; margin-bottom: 0.65rem; border-radius: var(--radius-lg); background: #0a6ed1; color: #fff; box-shadow: 0 0.25rem 0.75rem rgba(10, 110, 209, 0.3); }
+        .app-loader-marca svg { width: 1.75rem; height: 1.75rem; }
+        .app-loader-titulo { font-size: 1.125rem; font-weight: 700; color: var(--app-text); letter-spacing: -0.01em; }
+        .app-loader-sub { font-size: 0.8125rem; color: var(--slate-400); }
+        .app-loader .page-loader-dots { margin-top: 1.5rem; gap: 0.4rem; }
+        .page-loader-dots span { width: 0.5rem; height: 0.5rem; background: var(--accent); box-shadow: none; animation: appLoaderPunto 1.2s ease-in-out infinite; }
+        .page-loader-dots span:nth-child(2) { animation-delay: 0.2s; }
+        .page-loader-dots span:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes appLoaderPunto { 0%, 80%, 100% { transform: scale(0.5); opacity: 0.35; } 40% { transform: scale(1); opacity: 1; } }
+        .app-loader-txt { margin-top: 0.75rem; font-size: 0.75rem; color: var(--slate-400); letter-spacing: 0.02em; }
+        .app-loader-barra { position: fixed; left: 0; right: 0; top: 0; height: 3px; overflow: hidden; background: rgb(var(--accent-rgb) / 0.15); }
+        .app-loader-barra::after { content: ''; position: absolute; top: 0; bottom: 0; width: 35%; background: var(--accent); animation: appLoaderBarra 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+        @keyframes appLoaderBarra { from { left: -35%; } to { left: 100%; } }
+        @media (prefers-reduced-motion: reduce) {
+            .page-loader-dots span { animation: none; transform: none; opacity: 0.8; }
+            .app-loader-barra::after { animation: none; left: 0; width: 100%; opacity: 0.4; }
         }
     </style>
     <script>
