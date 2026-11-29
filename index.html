@@ -3579,6 +3579,23 @@ alter publication supabase_realtime add table public.rmd_dashboard_kv;`;
         async function guardarPendientesKv() { try { await dbStore.setItem('__pending_kv_keys__', Array.from(await pendientesKvSet())); } catch (e) { /* best effort */ } }
         async function storePendingMark(key) { (await pendientesKvSet()).add(key); await guardarPendientesKv(); avisarFalloGuardado(); }
         async function storePendingClear(key) { const p = await pendientesKvSet(); if (p.delete(key)) await guardarPendientesKv(); }
+        // Fix 29/11/2026 (Carlos: el BACKLOG y la Ruta 1 bajaron de golpe): un navegador que no pudo subir una clave hace días la
+        // subió al volver a abrirse y pisó lo más nuevo de Supabase (val_rmd_autorizados_detalle del 06/11 sobre el del 28/11, sin
+        // dejar rastro en el historial). Si alguien guardó esa clave en Supabase DESPUÉS del cambio que quedó pendiente aquí, el
+        // pendiente ya está superado: se descarta y manda Supabase. Las claves compartidas no lo necesitan (se fusionan).
+        async function pendienteSuperado(key) {
+            if (CLAVES_COMPARTIDAS[key]) return false;
+            let meta = null, remoto = null;
+            try { meta = await dbStore.getItem(META_PREFIJO + key); } catch (e) { return false; }
+            const hechoEn = meta && Number(meta.l);
+            if (!(hechoEn > 0)) return false;
+            try { versionesKv.t = 0; const v = await leerVersionesKv(); remoto = v && v.get(key); } catch (e) { return false; }
+            if (!(remoto > hechoEn)) return false;
+            console.warn(`Pendiente sin subir de ${key} descartado: Supabase tiene un guardado más nuevo (${new Date(remoto).toISOString()} > ${new Date(hechoEn).toISOString()}).`);
+            await storePendingClear(key);
+            try { await dbStore.removeItem(META_PREFIJO + key); } catch (e) { /* la copia local ya no se toma como vigente */ }
+            return true;
+        }
 
         // Aviso visible cuando un guardado no llega a Supabase (una vez por tanda), y otro cuando se logra subir lo pendiente.
         let avisoFalloMostrado = false;
@@ -3748,7 +3765,7 @@ alter publication supabase_realtime add table public.rmd_dashboard_kv;`;
         }
         async function storeGetReal(key) {
             // Lo que no se pudo subir manda sobre Supabase: es más nuevo (si no, se perdería al recargar).
-            if ((await pendientesKvSet()).has(key)) {
+            if ((await pendientesKvSet()).has(key) && !(await pendienteSuperado(key))) {
                 try { const v = await dbStore.getItem(key); if (v !== null && v !== undefined) return await descomprimirValor(v); } catch (e) { /* sigue a Supabase */ }
             }
             let versiones = null;
@@ -3995,6 +4012,7 @@ alter publication supabase_realtime add table public.rmd_dashboard_kv;`;
                     let value = null;
                     try { value = await dbStore.getItem(key); } catch (e) { /* sin caché */ }
                     if (value === null || value === undefined) { await storePendingClear(key); continue; }
+                    if (await pendienteSuperado(key)) continue;
                     await storeSet(key, value);
                     if ((await pendientesKvSet()).has(key)) quedan++;
                 }
@@ -6690,6 +6708,11 @@ function buildDateColumnMapPlanta1(headerRow, weekLabelRow, hiddenCols) {
                 estatusEtapa.forEach((_, key) => {
                     const todas = rmdPreciso.porMatEtapa.get(key) || [], c = estadoDeCadenaPrecisa(todas);
                     if (!c || c.pendiente || !c.ultima || c.ultima.estadoNorm !== 'AUTORIZADO') return;
+                    // Fix 29/11/2026 (Carlos: «ya se les había puesto status»): el 28/11 se borró el estatus de 6 pendientes que
+                    // siguen Ingresados en SAP (AMIKABIOT 2202507362, CEFACROL 2202608112, MEDICORT 2202507354, ONCOVOL 2202507401,
+                    // CLARIMED 2202608444, REACONDICIONADO 2202608439) porque otra línea del mismo material::ETAPA estaba
+                    // Autorizada. Ahora no se borra mientras algún RMD de esa clave siga Ingresado o Solicitado en SAP.
+                    if (todas.some((x) => x.estadoNorm === 'INGRESADO' || x.estadoNorm === 'SOLICITADO')) return;
                     // Una versión más nueva Suspendida (o pendiente) sigue en el BACKLOG con su estatus: no se toca.
                     if (todas.some((x) => (Number(x.version) || 0) > (Number(c.ultima.version) || 0) && !ESTADOS_RESUELTOS_RMD.has(x.estadoNorm))) return;
                     // Fix 27/11/2026 (Carlos: «el estatus se borra al actualizar», casos 6000003634 ACONDICIONADO y 5000000088
