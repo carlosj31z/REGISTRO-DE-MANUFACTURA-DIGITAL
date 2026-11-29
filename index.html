@@ -13902,15 +13902,46 @@ async function maybeAutoStartTour() {
             // mes en curso, como los grupos por día de la tabla de Producción. Del backlog si el RMD que la autorizó tiene su
             // ingreso real (o registro) en un mes anterior al de la autorización, o si se autorizó a mano; si no, del mes.
             const iniMes = dayjs().startOf('month'), finHoy = dayjs().endOf('day');
-            c.autBk = 0; c.autMes = 0; c.autFuera = 0;
+            c.autBk = 0; c.autMes = 0; c.autFuera = 0; c.autReab = 0;
+            // Autorizados que volvieron a quedar pendientes (pedido de Carlos, 29/11/2026: «se iban a ir acumulando»): una etapa
+            // autorizada en SAP en el mes sigue contando como autorizada del mes aunque después se haya suspendido (p. ej. por un
+            // control de cambio) o se haya registrado una versión nueva; antes salía del Autorizado y el número bajaba. Cada
+            // código pendiente de la etapa debe tener un RMD de esa etapa, de la misma versión o anterior, Autorizado o Suspendido,
+            // con Fecha Autorización en el mes (si un código seguía pendiente desde antes, la etapa nunca estuvo autorizada).
+            const autorizacionPreviaDelMes = (f) => {
+                if (!f.d || !Array.isArray(f.d.candidatos) || !rmdPreciso || !rmdPreciso.porMatEtapa) return null;
+                const pend = f.d.candidatos.filter((cn) => cn.pendiente);
+                if (!pend.length || pend.some((cn) => cn.sinRmd)) return null;
+                let mejor = null;
+                for (const cn of pend) {
+                    let deEste = null;
+                    (rmdPreciso.porMatEtapa.get(`${cn.material}::${f.fija}`) || []).forEach((e) => {
+                        if (!e.rmd || !['AUTORIZADO', 'SUSPENDIDO'].includes(e.estadoNorm) || (e.version || 0) > (cn.version || 0)) return;
+                        const x = filaDetalleDeEntrada(e);
+                        if (!x) return;
+                        const h = x.fechaAutorizacionHora ? Date.parse(x.fechaAutorizacionHora) : NaN;
+                        const t = Number.isFinite(h) ? h : fechaSapDiaMs(x.fechaAutorizacion);
+                        if (t === null || dayjs(t).isBefore(iniMes) || dayjs(t).isAfter(finHoy)) return;
+                        if (!deEste || t > deEste.ms) deEste = { ms: t, fila: x };
+                    });
+                    if (!deEste) return null;
+                    if (!mejor || deEste.ms > mejor.ms) mejor = deEste;
+                }
+                return mejor;
+            };
             const sumarAutorizado = (f, fuera) => {
-                if (f.estado !== 'autorizado' && f.estado !== 'sap') return;
-                const fa = fechaAutorizacionDeFila(f, 'produccion');
+                let previa = null;
+                if (f.estado === 'pendiente') { previa = autorizacionPreviaDelMes(f); if (!previa) return; }
+                else if (f.estado !== 'autorizado' && f.estado !== 'sap') return;
+                const fa = previa ? { ms: previa.ms } : fechaAutorizacionDeFila(f, 'produccion');
                 if (!fa) return;
                 const dAut = dayjs(fa.ms);
                 if (dAut.isBefore(iniMes) || dAut.isAfter(finHoy)) return;
                 let fIng = null, rmd = '';
-                if (f.estado === 'sap' && f.d && Array.isArray(f.d.candidatos)) {
+                if (previa) {
+                    const fila = previa.fila;
+                    rmd = String(fila.codigo || '').trim(); fIng = fechaIngresoReal(fila.observacion); if (!fIng) { const r = fechaSapDiaMs(fila.fechaRegistro); fIng = r === null ? null : dayjs(r); }
+                } else if (f.estado === 'sap' && f.d && Array.isArray(f.d.candidatos)) {
                     let fila = null, t0 = -Infinity;
                     f.d.candidatos.forEach((cn) => {
                         if (cn.sinRmd || cn.pendiente) return;
@@ -13923,7 +13954,9 @@ async function maybeAutoStartTour() {
                 const bk = !fIng || fIng.format('YYYY-MM') < dAut.format('YYYY-MM');
                 if (bk) c.autBk++; else c.autMes++;
                 if (fuera) c.autFuera++;
-                c.items.push({ pl, m: f.codigo, producto: f.descripcion || '', etapa: f.fija || '', d: f.d, cat: 'aut', manual: f.estado === 'autorizado', bk, rmd, fAut: dAut.format('YYYY-MM-DD'), fuera });
+                if (previa) c.autReab++;
+                c.items.push({ pl, m: f.codigo, producto: f.descripcion || '', etapa: f.fija || '', d: f.d, cat: 'aut', manual: f.estado === 'autorizado', bk, rmd, fAut: dAut.format('YYYY-MM-DD'), fuera,
+                    reabierto: !!previa });
             };
             filas.forEach((f) => sumarAutorizado(f, false));
             // Autorizados acumulados del mes (pedido de Carlos, 24/11/2026): una etapa autorizada en el mes de un producto que estuvo
@@ -15892,7 +15925,7 @@ async function maybeAutoStartTour() {
         }
         function filaRuta1(it) {
             const base = { planta: it.pl, m: it.m, producto: it.producto, etapa: etapaTxt(it.etapa) || '—', situacion: it.cat === 'aut' ? 'Autorizado' : 'Pendiente',
-                estatus: it.cat === 'aut' ? [it.manual ? 'Autorizado a mano' : '', it.fuera ? 'Ya no está en el programa de hoy' : ''].filter(Boolean).join(' · ') : (it.estatus || 'Sin estatus'), resp: it.resp || '' };
+                estatus: it.cat === 'aut' ? [it.manual ? 'Autorizado a mano' : '', it.fuera ? 'Ya no está en el programa de hoy' : '', it.reabierto ? 'Autorizado en el mes; hoy vuelve a estar pendiente (versión nueva o suspendido)' : ''].filter(Boolean).join(' · ') : (it.estatus || 'Sin estatus'), resp: it.resp || '' };
             if (!it.d) return Object.assign(base, { estado: 'Sin árbol de producción', obs: `Para revisar en Producción${typeof it.revisar === 'string' ? `: ${it.revisar}` : ''}` });
             // El RMD que decide la etapa: el pendiente (como en Producción) o, si ya está resuelta, el de versión más alta.
             const s = it.d.pendiente ? situacionHoy(it.d) : null, c = s ? s.c : it.d.candidatos[0];
