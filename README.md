@@ -19,6 +19,8 @@ Está escrito para que puedas decidir **qué tocar** al mejorar Producción sin 
 
 El tema oscuro/claro se resuelve con variables CSS (`--accent`, `--slate-*`, etc.) redefinidas bajo `html[data-theme="light"]`, y Tailwind está configurado (script inline justo después de `<script src=".../tailwind.js">`) para que sus clases de color (`slate`, `amber`, `emerald`...) resuelvan a esas mismas variables — así una sola clase de Tailwind cambia de color solo con el atributo `data-theme`, sin tocar el HTML.
 
+Desde el 29/11/2026 la página usa un **estilo empresarial** con la paleta de SAP Fiori 3 (la misma familia que el portal RMD): acento azul `#0a6ed1`, neutros fríos, verde = autorizado, rojo = negativo, naranja = crítico, verde azulado = Solicitado / Planta LIMA, azul acero = Planta ATE. La capa de componentes (barra superior, pestañas con subrayado, tarjetas, botones, tablas, pantalla de carga) está en `<style id="estilo-empresarial">`, al final de los estilos. Los colores de los Excel y PowerPoint exportados no cambian.
+
 ---
 
 ## 2. La pestaña Producción: mapa de piezas
