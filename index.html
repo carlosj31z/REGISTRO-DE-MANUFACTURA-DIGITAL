@@ -774,6 +774,9 @@
         .aut-cuenta-chip.bk { color:rgb(var(--plum-rgb)); background:rgb(var(--plum-rgb) / 0.14); border-color:rgb(var(--plum-rgb) / 0.4); }
         .aut-cuenta-chip.nue { color:rgb(var(--copper-rgb)); background:rgb(var(--copper-rgb) / 0.14); border-color:rgb(var(--copper-rgb) / 0.4); }
         .gaut-chip.aut-cuenta-chip { margin-left:0; text-transform:none; letter-spacing:0; }
+        button.aut-cuenta-filtro { cursor:pointer; font-family:inherit; transition:box-shadow .15s, filter .15s; }
+        button.aut-cuenta-filtro:hover { filter:brightness(1.15); }
+        button.aut-cuenta-filtro.is-activo { box-shadow:0 0 0 2px currentColor; }
         .sts-aut-cuenta { display:flex; flex-direction:column; align-items:center; gap:1px; line-height:1.25; }
         .sts-aut-cuenta .bk { color:rgb(var(--plum-rgb)); font-weight:600; }
         .sts-aut-cuenta .nue { color:rgb(var(--copper-rgb)); font-weight:600; }
@@ -2125,6 +2128,7 @@
                     <select id="filtroEdadProd" onchange="setFiltroEtapa('produccion','edad',this.value)" class="field-input filtro-etapa-select" title="Antigüedad del pendiente: días desde la Fecha Registro en SAP del RMD que decide la etapa" aria-label="Filtrar por antigüedad del pendiente">
                         <option value="">Antigüedad: todas</option><option value="le7">Hasta 7 días</option><option value="gt7">Más de 7 días</option><option value="gt30">Más de 30 días</option><option value="gt90">Más de 90 días</option>
                     </select>
+                    <select id="filtroCuentaProd" onchange="setFiltroEtapa('produccion','cuenta',this.value)" class="field-input filtro-etapa-select" title="Autorizados que venían del backlog o de una solicitud del mes (misma regla que la lámina 2 y la Ruta 1)" aria-label="Filtrar autorizados por backlog o solicitud del mes"><option value="">Backlog / Solicitud del mes: todos</option><option value="bk">Backlog</option><option value="nue">Solicitud del mes</option><option value="sin">Sin dato</option></select>
                     <select id="filtroEstatusProd" onchange="setFiltroEtapa('produccion','estatus',this.value)" class="field-input filtro-etapa-select" title="Estatus elegido en la etapa pendiente (BORRADOR, INGRESAR…); &quot;Sin estatus&quot;: etapas pendientes a las que aún no se les asignó" aria-label="Filtrar por estatus de la etapa">
                         <option value="">Estatus: todos</option><option value="BORRADOR">BORRADOR</option><option value="INGRESAR">INGRESAR</option><option value="FLUJO SAP">FLUJO SAP</option><option value="CONTROL DE CAMBIO">CONTROL DE CAMBIO</option><option value="POR REVISIÓN">POR REVISIÓN</option><option value="SIN ESTATUS">Sin estatus</option>
                     </select>
@@ -2169,7 +2173,7 @@
         <th class="py-2" data-filtro="filtroEtapaProd,filtroSapProd,filtroEdadProd">Etapa pendiente</th>
         <th class="py-2" data-filtro="filtroEstatusProd">Estatus</th>
         <th class="py-2">Responsable</th>
-        <th class="py-2" data-filtro="estadoPillsProd">Estado</th>
+        <th class="py-2" data-filtro="estadoPillsProd,filtroCuentaProd">Estado</th>
     </tr>
 </thead>
                     <tbody id="tablaPendientesBody"></tbody>
@@ -2423,6 +2427,7 @@
                     <select id="filtroEdadForecast" onchange="setFiltroEtapa('forecast','edad',this.value)" class="field-input filtro-etapa-select" title="Antigüedad del pendiente: días desde la Fecha Registro en SAP del RMD que decide la etapa" aria-label="Filtrar por antigüedad del pendiente">
                         <option value="">Antigüedad: todas</option><option value="le7">Hasta 7 días</option><option value="gt7">Más de 7 días</option><option value="gt30">Más de 30 días</option><option value="gt90">Más de 90 días</option>
                     </select>
+                    <select id="filtroCuentaForecast" onchange="setFiltroEtapa('forecast','cuenta',this.value)" class="field-input filtro-etapa-select" title="Autorizados que venían del backlog o de una solicitud del mes (misma regla que la lámina 2 y la Ruta 1)" aria-label="Filtrar autorizados por backlog o solicitud del mes"><option value="">Backlog / Solicitud del mes: todos</option><option value="bk">Backlog</option><option value="nue">Solicitud del mes</option><option value="sin">Sin dato</option></select>
                     <select id="filtroEstatusForecast" onchange="setFiltroEtapa('forecast','estatus',this.value)" class="field-input filtro-etapa-select" title="Estatus elegido en la etapa pendiente (BORRADOR, INGRESAR…); &quot;Sin estatus&quot;: etapas pendientes a las que aún no se les asignó" aria-label="Filtrar por estatus de la etapa">
                         <option value="">Estatus: todos</option><option value="BORRADOR">BORRADOR</option><option value="INGRESAR">INGRESAR</option><option value="FLUJO SAP">FLUJO SAP</option><option value="CONTROL DE CAMBIO">CONTROL DE CAMBIO</option><option value="POR REVISIÓN">POR REVISIÓN</option><option value="SIN ESTATUS">Sin estatus</option>
                     </select>
@@ -2446,7 +2451,7 @@
     <th class="py-2" data-filtro="filtroEtapaForecast,filtroSapForecast,filtroEdadForecast">Etapa</th>
     <th class="py-2" data-filtro="filtroEstatusForecast">Estatus</th>
     <th class="py-2">Responsable</th>
-    <th class="py-2" data-filtro="estadoPillsForecast">Estado</th>
+    <th class="py-2" data-filtro="estadoPillsForecast,filtroCuentaForecast">Estado</th>
 </tr>
                     </thead>
                     <tbody id="tablaPendientesForecastBody"></tbody>
@@ -9104,7 +9109,7 @@ async function downloadPlanProduccionFromCloud() {
         function chipCuentaAutHtml(f, origen) {
             const r = cuentaAutorizadoDeFila(f, origen);
             if (!r) return '';
-            return `<span class="aut-cuenta-chip ${r.bk ? 'bk' : 'nue'}" title="${escapeHtmlRmdConfig(r.porque)}">${r.bk ? 'Backlog' : 'Solicitud nueva'}</span>`;
+            return `<span class="aut-cuenta-chip ${r.bk ? 'bk' : 'nue'}" title="${escapeHtmlRmdConfig(r.porque)}">${r.bk ? 'Backlog' : 'Solicitud del mes'}</span>`;
         }
         // Cuántas del backlog y cuántas de solicitudes nuevas en una lista de autorizadas (para los totales del mes y de cada día).
         function conteoCuentaAut(filas, origen) {
@@ -9112,6 +9117,26 @@ async function downloadPlanProduccionFromCloud() {
             filas.forEach(f => { const r = cuentaAutorizadoDeFila(f, origen); if (!r) sin++; else if (r.bk) bk++; else nue++; });
             return { bk, nue, sin, hay: bk + nue > 0 };
         }
+        // 'bk' (backlog), 'nue' (solicitud del mes) o 'sin' (sin dato) para una etapa autorizada; '' si no está autorizada.
+        const ETQ_CUENTA_AUT = { bk: 'Backlog', nue: 'Solicitud del mes', sin: 'Sin dato' };
+        function claseCuentaAut(f, origen) {
+            if (!f || (f.estado !== 'autorizado' && f.estado !== 'sap')) return '';
+            const r = cuentaAutorizadoDeFila(f, origen);
+            return !r ? 'sin' : (r.bk ? 'bk' : 'nue');
+        }
+        // Opciones del filtro con su cantidad (autorizadas de toda la tabla, sin los demás filtros).
+        function actualizarOpcionesCuentaAut(id, filas, origen) {
+            const sel = document.getElementById(id);
+            if (!sel) return;
+            const n = { bk: 0, nue: 0, sin: 0 };
+            filas.forEach(f => { const k = claseCuentaAut(f, origen); if (k) n[k]++; });
+            Array.from(sel.options).forEach(o => { if (o.value) { o.textContent = `${ETQ_CUENTA_AUT[o.value]} (${n[o.value]})`; o.hidden = o.value === 'sin' && !n.sin && sel.value !== 'sin'; } });
+        }
+        window.toggleFiltroCuentaAut = function (origen, k, ev) {
+            if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+            const fx = filtrosEtapaDe(origen);
+            window.setFiltroEtapa(origen, 'cuenta', fx.cuenta === k ? '' : k);
+        };
         const autorizadaHoy = (fa) => !!(fa && dayjs(fa.ms).isSame(dayjs(), 'day'));
         // «Nuevo»: autorizada en SAP después de los datos de la sincronización anterior (lo que trajo el último «Enviar a Status RMD»).
         function autorizadaNueva(fa) {
@@ -9260,12 +9285,12 @@ async function downloadPlanProduccionFromCloud() {
 
         // ---- Filtros de las tablas: Etapa, Estado en SAP, Antigüedad del pendiente y Estatus ----
         // Se aplican a cada fila (etapa) con su estado real en SAP. Los KPI no cambian.
-        const filtrosEtapaProd = { etapa: '', sap: '', edad: '', estatus: '', aut: '', planta: '', area: '' };
-        const filtrosEtapaForecast = { etapa: '', sap: '', edad: '', estatus: '', aut: '', planta: '', area: '' };
+        const filtrosEtapaProd = { etapa: '', sap: '', edad: '', estatus: '', aut: '', planta: '', area: '', cuenta: '' };
+        const filtrosEtapaForecast = { etapa: '', sap: '', edad: '', estatus: '', aut: '', planta: '', area: '', cuenta: '' };
         const ESTADOS_SAP_FILTRO = ['INGRESADO', 'SUSPENDIDO', 'SOLICITADO'];
         const RANGOS_EDAD_FILTRO = { le7: [0, 7], gt7: [8, Infinity], gt30: [31, Infinity], gt90: [91, Infinity] };
         const filtrosEtapaDe = (origen) => (origen === 'forecast' ? filtrosEtapaForecast : filtrosEtapaProd);
-        const filtrosEtapaActivos = (fx) => !!(fx.etapa || fx.sap || fx.edad || fx.estatus || fx.aut || fx.planta || fx.area);
+        const filtrosEtapaActivos = (fx) => !!(fx.etapa || fx.sap || fx.edad || fx.estatus || fx.aut || fx.planta || fx.area || fx.cuenta);
         const areasDeFila = (f) => (Array.isArray(f.areas) ? f.areas : String(f.areas || '').split(/\s*,\s*/)).map(a => String(a).trim()).filter(Boolean);
         function candidatoPasaFiltros(c, fx) {
             if (!c.pendiente) return false;
@@ -9286,6 +9311,8 @@ async function downloadPlanProduccionFromCloud() {
             if (fx.area && !areasDeFila(f).includes(fx.area)) return false;
             // F. autorización: solo etapas autorizadas en ese rango.
             if (fx.aut && ((f.estado !== 'autorizado' && f.estado !== 'sap') || !fechaAutPasaFiltro(fechaAutorizacionDeFila(f, origen), fx.aut))) return false;
+            // Backlog / Solicitud del mes (pedido de Carlos, 30/11/2026): solo etapas autorizadas de ese origen.
+            if (fx.cuenta && claseCuentaAut(f, origen) !== fx.cuenta) return false;
             // Estatus de la etapa pendiente; "SIN ESTATUS": pendientes sin estatus asignado
             if (fx.estatus) {
                 if (f.estado !== 'pendiente') return false;
@@ -9339,7 +9366,7 @@ async function downloadPlanProduccionFromCloud() {
             const fuera = filas.filter(f => f.fueraPrograma).length;
             if (fuera) extra.push(`${fuera} de programas anteriores`);
             const cu = conteoCuentaAut(filas, origen);
-            const cuenta = cu.hay ? `<span class="gaut-bloque"><small>Backlog o nueva</small><span><span class="gaut-chip aut-cuenta-chip bk" title="Autorizados que venían del backlog"><span>Backlog</span><b>${cu.bk}</b></span><span class="gaut-chip aut-cuenta-chip nue" title="Autorizados de solicitudes nuevas del mes"><span>Solicitud nueva</span><b>${cu.nue}</b></span>${cu.sin ? `<span class="gaut-chip" title="Sin el RMD de SAP para clasificarlos"><span>Sin dato</span><b>${cu.sin}</b></span>` : ''}</span></span>` : '';
+            const cuenta = cu.hay ? `<span class="gaut-bloque"><small>Backlog o del mes</small><span><span class="gaut-chip aut-cuenta-chip bk" title="Autorizados que venían del backlog"><span>Backlog</span><b>${cu.bk}</b></span><span class="gaut-chip aut-cuenta-chip nue" title="Autorizados de solicitudes del mes"><span>Solicitud del mes</span><b>${cu.nue}</b></span>${cu.sin ? `<span class="gaut-chip" title="Sin el RMD de SAP para clasificarlos"><span>Sin dato</span><b>${cu.sin}</b></span>` : ''}</span></span>` : '';
             return `<tr class="fila-grupo-aut${dia === hoyTxt ? ' fila-grupo-aut--hoy' : ''}"><td colspan="${colspan}">
                 <button type="button" class="gaut-btn" aria-expanded="${abierto}" onclick="toggleGrupoAut(this,'${origen}','${dia}')" title="${abierto ? 'Ocultar' : 'Ver'} el detalle de los autorizados de este día">
                     <span class="gaut-flecha" aria-hidden="true">▸</span>
@@ -9372,7 +9399,9 @@ async function downloadPlanProduccionFromCloud() {
                 const nombre = dayjs(mes + '-01').format('MMMM YYYY');
                 const partes = [`${l.length - mano} en SAP`, mano ? `${mano} a mano` : '', fuera ? `${fuera} de programas anteriores` : ''].filter(Boolean).join(' · ');
                 const cu = conteoCuentaAut(l, origen);
-                const cuenta = cu.hay ? ` <span class="aut-cuenta-chip bk" title="Venían del backlog (registro o suspensión de la versión anterior en un mes anterior; a mano también)">${cu.bk} del backlog</span><span class="aut-cuenta-chip nue" title="Solicitudes nuevas del mes (registradas en el mes, master nuevo o versión anterior suspendida en el mismo mes)">${cu.nue} ${cu.nue === 1 ? 'solicitud nueva' : 'solicitudes nuevas'}</span>${cu.sin ? `<span style="font-weight:500;opacity:.8"> · ${cu.sin} sin dato</span>` : ''}` : '';
+                const fxc = filtrosEtapaDe(origen).cuenta;
+                const chipF = (k, cls, txt, tit) => fxc && fxc !== k ? '' : `<button type="button" class="aut-cuenta-chip ${cls} aut-cuenta-filtro${fxc === k ? ' is-activo' : ''}" aria-pressed="${fxc === k}" onclick="toggleFiltroCuentaAut('${origen}','${k}',event)" title="${tit} · Clic: ${fxc === k ? 'quitar el filtro' : 'ver solo estos'}">${txt}</button>`;
+                const cuenta = cu.hay ? ` ${chipF('bk', 'bk', `${cu.bk} del backlog`, 'Venían del backlog (registro o suspensión de la versión anterior en un mes anterior; a mano también)')}${chipF('nue', 'nue', `${cu.nue} ${cu.nue === 1 ? 'solicitud del mes' : 'solicitudes del mes'}`, 'Solicitudes del mes (registradas en el mes, master nuevo o versión anterior suspendida en el mismo mes)')}${cu.sin ? `<span style="font-weight:500;opacity:.8"> · ${cu.sin} sin dato</span>` : ''}` : '';
                 return `<tr class="fila-mes-aut"><td colspan="${colspan}" style="padding:10px 12px 4px;font-size:12px;font-weight:700;letter-spacing:.04em;color:rgb(110 231 183)">${escapeHtmlRmdConfig(nombre.charAt(0).toUpperCase() + nombre.slice(1))}: ${plural(l.length, 'autorizado', 'autorizados')} <span style="font-weight:500;opacity:.8">(${escapeHtmlRmdConfig(partes)})</span>${cuenta}</td></tr>`;
             };
             let mesAnt = null;
@@ -9521,12 +9550,12 @@ async function downloadPlanProduccionFromCloud() {
             if (origen === 'forecast') refiltrarTablaPendientesForecast(); else refiltrarTablaPendientes();
         };
         window.limpiarFiltrosEtapa = function (origen) {
-            Object.assign(filtrosEtapaDe(origen), { etapa: '', sap: '', edad: '', estatus: '', aut: '', planta: '', area: '' });
+            Object.assign(filtrosEtapaDe(origen), { etapa: '', sap: '', edad: '', estatus: '', aut: '', planta: '', area: '', cuenta: '' });
             if (origen === 'forecast') refiltrarTablaPendientesForecast(); else refiltrarTablaPendientes();
         };
         function actualizarControlesFiltrosEtapa(origen) {
             const fx = filtrosEtapaDe(origen), suf = origen === 'forecast' ? 'Forecast' : 'Prod';
-            [['etapa', 'filtroEtapa'], ['sap', 'filtroSap'], ['edad', 'filtroEdad'], ['estatus', 'filtroEstatus'], ['planta', 'filtroPlanta'], ['area', 'filtroArea']].forEach(([campo, id]) => {
+            [['etapa', 'filtroEtapa'], ['sap', 'filtroSap'], ['edad', 'filtroEdad'], ['estatus', 'filtroEstatus'], ['planta', 'filtroPlanta'], ['area', 'filtroArea'], ['cuenta', 'filtroCuenta']].forEach(([campo, id]) => {
                 const el = document.getElementById(id + suf);
                 if (!el) return;
                 if (el.value !== fx[campo]) el.value = fx[campo];
@@ -9643,6 +9672,7 @@ async function downloadPlanProduccionFromCloud() {
             }
             llenarOpcionesFiltro('filtroPlantaProd', filas.filter(f => f.estado !== 'opsap').flatMap(f => plantasDeFilaAut(f, 'produccion')), 'Planta');
             llenarOpcionesFiltro('filtroAreaProd', filas.filter(f => f.estado !== 'opsap').flatMap(areasDeFila), 'Área');
+            actualizarOpcionesCuentaAut('filtroCuentaProd', filas, 'produccion');
             actualizarControlesFiltrosEtapa('produccion');
 
             const body = document.getElementById('tablaPendientesBody');
@@ -10235,14 +10265,14 @@ async function downloadPlanProduccionFromCloud() {
                 'Para los productos': (f.productos || []).map(p => p.material).join(', '),
                 'Observación': (fila && fila.observacion) || '',
                 'Fase': fila ? faseRmdExcel(fila.observacion) : ''
-            });
+            }, f.estado === 'pendiente' ? {} : { 'Backlog o del mes': ETQ_CUENTA_AUT[claseCuentaAut(f, origen)] || '' });
         }
         function hojaEtapasExcel(filas, origen) {
             const datos = filas.map(f => filaExcelDeEtapa(f, origen));
             const headers = Object.keys(datos[0]);
             const ws = XLSX.utils.json_to_sheet(datos, { header: headers });
             const anchos = { 'Planta': 10, 'Material': 13, 'Descripción': 44, 'Área': 16, 'Mes(es)': 22, 'Inicio de producción': 13, 'Etapa pendiente': 16, 'Estatus': 19, 'Responsable': 12,
-                'Estado en SAP': 14, 'RMD': 13, 'Versión': 8, 'Antigüedad (días)': 10, 'Para los productos': 26, 'Observación': 60, 'Fase': 9 };
+                'Estado en SAP': 14, 'RMD': 13, 'Versión': 8, 'Antigüedad (días)': 10, 'Para los productos': 26, 'Observación': 60, 'Fase': 9, 'Backlog o del mes': 16 };
             ws['!cols'] = headers.map(h => ({ wch: anchos[h] || 12 }));
             ws['!autofilter'] = { ref: `A1:${XLSX.utils.encode_col(headers.length - 1)}${datos.length + 1}` };
             ws['!views'] = [{ state: 'frozen', ySplit: 1 }];
@@ -10277,7 +10307,10 @@ async function downloadPlanProduccionFromCloud() {
         async function exportarEtapasExcel(origen) {
             const res = origen === 'forecast' ? ultimoResultadoValidacionForecast : ultimoResultadoValidacion;
             const etapas = ordenarFilasEtapa(((res && res.etapas) || []).slice());
-            const pend = etapas.filter(f => f.estado === 'pendiente'), aut = etapas.filter(f => f.estado !== 'pendiente');
+            const pend = etapas.filter(f => f.estado === 'pendiente');
+            // Con el filtro Backlog / Solicitud del mes puesto, la hoja de autorizadas lleva solo esas.
+            const cuentaFx = filtrosEtapaDe(origen).cuenta;
+            const aut = etapas.filter(f => f.estado !== 'pendiente' && (!cuentaFx || claseCuentaAut(f, origen) === cuentaFx));
             if (!pend.length && !aut.length) {
                 Swal.fire({ icon: 'info', title: 'Nada que exportar', text: 'No hay etapas para exportar en este momento.', background: '#0f172a', timer: 2000, showConfirmButton: false });
                 return;
@@ -10291,7 +10324,7 @@ async function downloadPlanProduccionFromCloud() {
                     const { ws: wsResumen } = await construirHojaResumenMacro(filasResumen, ['Material', 'Planta']);
                     XLSX.utils.book_append_sheet(wb, wsResumen, 'Resumen');
                 }
-                if (aut.length) XLSX.utils.book_append_sheet(wb, hojaEtapasExcel(aut, origen), 'Etapas autorizadas');
+                if (aut.length) XLSX.utils.book_append_sheet(wb, hojaEtapasExcel(aut, origen), cuentaFx ? `Autorizadas - ${ETQ_CUENTA_AUT[cuentaFx]}` : 'Etapas autorizadas');
                 if (origen !== 'forecast') {
                     const wsOps = hojaOpsSinRmd(res && res.opsSinRmd, res && res.enPrograma);
                     if (wsOps) XLSX.utils.book_append_sheet(wb, wsOps, 'OP sin RMD');
@@ -10913,6 +10946,7 @@ function updateForecastActiveFiltersBadge() {
             actualizarContadoresPendientes(filas, ['pillCountForecastTodos', 'pillCountForecastPendientes', 'pillCountForecastAutorizados']);
             const visibles = filasVisiblesEtapa(filas, validacionForecastFiltroEstado, validacionForecastBusqueda, filtrosEtapaForecast, 'forecast');
             llenarOpcionesFiltro('filtroPlantaForecast', filas.filter(f => f.estado !== 'opsap').flatMap(f => plantasDeFilaAut(f, 'forecast')), 'Planta');
+            actualizarOpcionesCuentaAut('filtroCuentaForecast', filas, 'forecast');
             actualizarControlesFiltrosEtapa('forecast');
 
             const body = document.getElementById('tablaPendientesForecastBody');
