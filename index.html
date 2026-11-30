@@ -19374,21 +19374,26 @@ async function maybeAutoStartTour() {
             const colsSuma = [cIni, cNue, ...diasMes.map((_, k) => cD0 + k)];
             const aoa = [['Seguimiento de autorizados del backlog – Doc. Técnica'],
                 [`${MES_N[mes0.month()]} ${mes0.year()} · lunes a sábado · RMD autorizados cada día · inicio del seguimiento ${inicioTxt} · corte ${hoyTxt}`],
-                [`Backlog inicial = ${iniT} RMD pendientes al ${inicioTxt}. Nuevos ingresos = ${nueT} solicitudes que llegaron después (el total a autorizar puede seguir subiendo en el mes). Complejidad: C0.5 y C1.0 = NO COMPLEJO; más de C1.0 = COMPLEJO.`],
+                [`Backlog inicial = ${iniT} RMD pendientes al ${inicioTxt}. Nuevos ingresos = ${nueT} solicitudes que llegaron después (el total a autorizar puede seguir subiendo en el mes). Debajo de cada planta, lo autorizado separado en complejos y no complejos.`],
                 ['Actividad', 'Backlog inicial', 'Nuevos ingresos del mes', ...diasMes.map((d) => new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10))), 'Avance acumulado', 'Pendiente', '% Avance', 'Promedio diario', 'Días para cerrar']];
-            const filas = [];   // { tipo: 'dato' | 'sub' | 'total', vals: [backlog, nuevos, ...días], desde, hasta }
-            const subs = [];
-            PL.forEach(([p, pl]) => {
-                const desdeF = filas.length;
-                CL.forEach(([c, cl]) => {
-                    const lista = auts.filter((a) => a.p === p && a.cx.clase === c);
-                    filas.push({ tipo: 'dato', nom: `RMD ${cl.toLowerCase()} ${p} (${pl})`, vals: [ini(p, c), nue(p, c), ...diasMes.map((d) => lista.filter((a) => diaDeAut(a) === d).length)] });
-                });
-                const hastaF = filas.length - 1;
-                filas.push({ tipo: 'sub', nom: `Subtotal ${p} (${pl})`, desde: desdeF, hasta: hastaF, vals: colsSuma.map((_, k) => filas.slice(desdeF, hastaF + 1).reduce((s0, f) => s0 + f.vals[k], 0)) });
-                subs.push(filas.length - 1);
+            // Carlos (30/11/2026): los pendientes van como un solo total por planta (sin complejidad); la complejidad solo se ve en lo
+            // que ya se autorizó, debajo de cada planta: «Autorizados complejos / no complejos» con los autorizados de cada día.
+            const filas = [];   // { tipo: 'planta' | 'cx' | 'total', vals: [backlog, nuevos, ...días], base: índice de la fila de la planta (cx) }
+            const plantas = [];
+            const filasCx = (lista, base) => CL.forEach(([c, cl]) => {
+                const l = lista.filter((a) => a.cx.clase === c);
+                if (c === 'S' && !l.length) return;
+                filas.push({ tipo: 'cx', nom: `   Autorizados ${c === 'S' ? 'sin clasificar' : cl.toLowerCase() + 's'}`, base, vals: [0, 0, ...diasMes.map((d) => l.filter((a) => diaDeAut(a) === d).length)] });
             });
-            filas.push({ tipo: 'total', nom: 'TOTAL RMD DEL BACKLOG', vals: colsSuma.map((_, k) => subs.reduce((s0, i) => s0 + filas[i].vals[k], 0)) });
+            PL.forEach(([p, pl]) => {
+                const lista = auts.filter((a) => a.p === p);
+                filas.push({ tipo: 'planta', nom: `RMD del backlog ${p} (${pl})`, vals: [ini(p, ''), nue(p, ''), ...diasMes.map((d) => lista.filter((a) => diaDeAut(a) === d).length)] });
+                plantas.push(filas.length - 1);
+                filasCx(lista, filas.length - 1);
+            });
+            filas.push({ tipo: 'total', nom: 'TOTAL RMD DEL BACKLOG', vals: colsSuma.map((_, k) => plantas.reduce((s0, i) => s0 + filas[i].vals[k], 0)) });
+            const iTotal = filas.length - 1;
+            filasCx(auts, iTotal);
             filas.forEach((f) => aoa.push([f.nom, ...colsSuma.map(() => null), null, null, null, null, null]));
             const wsS = XLSX.utils.aoa_to_sheet(aoa);
             // Promedio diario: autorizados ÷ días (lunes a sábado) desde el inicio del seguimiento hasta hoy.
@@ -19397,20 +19402,28 @@ async function maybeAutoStartTour() {
             const pon = (r, c, v, f, z) => { const cel = { t: typeof v === 'number' ? 'n' : 's', v }; if (f) cel.f = f; if (z) cel.z = z; wsS[XLSX.utils.encode_cell({ r, c })] = cel; };
             filas.forEach((f, i) => {
                 const r = R0 + i, x = r + 1;
+                const ac = f.vals.slice(2).reduce((s0, v) => s0 + v, 0);
+                if (f.tipo === 'cx') {
+                    // Solo lo autorizado: autorizados de cada día, su acumulado y qué parte del avance de la planta son.
+                    diasMes.forEach((_, k) => { if (f.vals[2 + k]) pon(r, cD0 + k, f.vals[2 + k]); });
+                    pon(r, cAcum, ac, `SUM(${diaIni}${x}:${diaFin}${x})`);
+                    const xb = R0 + f.base + 1, acB = filas[f.base].vals.slice(2).reduce((s0, v) => s0 + v, 0);
+                    pon(r, cPct, acB ? ac / acB : '-', `IF(${L(cAcum)}${xb}=0,"-",${L(cAcum)}${x}/${L(cAcum)}${xb})`, '0%');
+                    return;
+                }
                 colsSuma.forEach((c, k) => {
                     const v = f.vals[k];
-                    if (f.tipo === 'dato') { if (v || c < cD0) pon(r, c, v); return; }
-                    const fx = f.tipo === 'sub' ? `SUM(${L(c)}${R0 + f.desde + 1}:${L(c)}${R0 + f.hasta + 1})` : subs.map((s0) => `${L(c)}${R0 + s0 + 1}`).join('+');
-                    pon(r, c, v, fx);
+                    if (f.tipo === 'planta') { if (v || c < cD0) pon(r, c, v); return; }
+                    pon(r, c, v, plantas.map((s0) => `${L(c)}${R0 + s0 + 1}`).join('+'));
                 });
-                const b = f.vals[0], n = f.vals[1], ac = f.vals.slice(2).reduce((s0, v) => s0 + v, 0), pend = Math.max(0, b + n - ac), prom = ac / habiles;
+                const b = f.vals[0], n = f.vals[1], pend = Math.max(0, b + n - ac), prom = ac / habiles;
                 pon(r, cAcum, ac, `SUM(${diaIni}${x}:${diaFin}${x})`);
                 pon(r, cPend, pend, `MAX(0,${L(cIni)}${x}+${L(cNue)}${x}-${L(cAcum)}${x})`);
                 pon(r, cPct, b + n ? Math.min(1, ac / (b + n)) : '-', `IF(${L(cIni)}${x}+${L(cNue)}${x}=0,"-",MIN(1,${L(cAcum)}${x}/(${L(cIni)}${x}+${L(cNue)}${x})))`, '0%');
                 pon(r, cProm, prom, `${L(cAcum)}${x}/MAX(1,COUNTIFS($${diaIni}$4:$${diaFin}$4,">="&${fIni},$${diaIni}$4:$${diaFin}$4,"<="&TODAY()))`, '0.0');
                 pon(r, cDias, pend === 0 ? 0 : prom === 0 ? '-' : Math.ceil(pend / prom), `IF(${L(cPend)}${x}=0,0,IF(${L(cProm)}${x}=0,"-",ROUNDUP(${L(cPend)}${x}/${L(cProm)}${x},0)))`);
             });
-            const COL = { cab: '1F4E78', dato: 'E2EFDA', sub: 'D9E1F2', total: 'BDD7EE' };
+            const COL = { cab: '1F4E78', planta: 'D9E1F2', cx: 'E2EFDA', total: 'BDD7EE' };
             const linea = { style: 'thin', color: { rgb: 'BFBFBF' } }, borde = { top: linea, bottom: linea, left: linea, right: linea };
             estilo(wsS, 0, 0, { font: { bold: true, sz: 14, color: { rgb: COL.cab } } });
             estilo(wsS, 1, 0, { font: { italic: true, color: { rgb: '595959' } } });
@@ -19422,7 +19435,7 @@ async function maybeAutoStartTour() {
             filas.forEach((f, i) => {
                 for (let c = 0; c < nCols; c++) {
                     const st = { border: borde, alignment: { horizontal: c === 0 ? 'left' : 'center' } };
-                    if (f.tipo === 'dato') { if (c === 0) st.fill = { patternType: 'solid', fgColor: { rgb: COL.dato } }; }
+                    if (f.tipo === 'cx') { st.font = { italic: true, color: { rgb: '375623' } }; if (c === 0) st.fill = { patternType: 'solid', fgColor: { rgb: COL.cx } }; }
                     else Object.assign(st, { font: { bold: true }, fill: { patternType: 'solid', fgColor: { rgb: COL[f.tipo] } } });
                     estilo(wsS, R0 + i, c, st);
                 }
@@ -19443,11 +19456,11 @@ async function maybeAutoStartTour() {
                     String(f.estado || '').toUpperCase(), String(f.produccionEstado || '').trim(), fe(f.fechaSolicitud), fe(f.fechaRegistro), f.usuarioRegistro || '', f.usuarioAutorizacion || '',
                     a.ui || '', a.c ? fe(a.c + 'T00:00:00') : '', a.fi ? fe(a.fi + 'T00:00:00') : '', a.o || f.observacion || '', a.n || '', fe(a.g)];
             });
-            // 4) Pendientes de hoy (lo que falta), con su complejidad.
-            const cabP = ['Planta', 'Área', 'Descripción', 'Código del máster', 'Versión', 'Código de solicitud', 'Código por defecto', 'Etapa', 'Complejidad (SAP)', 'Clasificación', 'En el seguimiento', 'Origen', 'Estado hoy en SAP', 'Producción Estado',
+            // 4) Pendientes de hoy (lo que falta), sin complejidad (Carlos la ve recién al autorizar).
+            const cabP = ['Planta', 'Área', 'Descripción', 'Código del máster', 'Versión', 'Código de solicitud', 'Código por defecto', 'Etapa', 'En el seguimiento', 'Origen', 'Estado hoy en SAP', 'Producción Estado',
                 'Estatus', 'Responsable', 'Días pendiente', 'Usuario de ingreso', 'Fecha de compromiso', 'Fecha de ingreso', 'Observación (de SAP)', 'Nota'];
-            const filasP = ordenarExcel(pends.map((x) => x.it)).map((y) => { const it = y.it, v = it.v, n = notaDe(it) || {}, px = pends.find((x) => x.it === it), cx = px.cx;
-                return [PLANTA_NOMBRE[v.planta], it.seccion || '', v.desc || '', v.codigo || '', v.version || '', v.sol || '', v.codDef || '', it.etapa || '', cxTxtXls(cx), CX_TXT[cx.clase], px.esNueva ? 'Solicitud nueva' : 'Partida inicial', it.nuevo ? 'Solicitud del mes' : 'Backlog',
+            const filasP = ordenarExcel(pends.map((x) => x.it)).map((y) => { const it = y.it, v = it.v, n = notaDe(it) || {}, px = pends.find((x) => x.it === it);
+                return [PLANTA_NOMBRE[v.planta], it.seccion || '', v.desc || '', v.codigo || '', v.version || '', v.sol || '', v.codDef || '', it.etapa || '', px.esNueva ? 'Solicitud nueva' : 'Partida inicial', it.nuevo ? 'Solicitud del mes' : 'Backlog',
                     String(v.estado || '').toUpperCase(), prodEstDe(it), estatusProd(it), respProd(it), it.dias === null ? '' : it.dias, n.ui || '', n.c ? fe(n.c + 'T00:00:00') : '', n.fi ? fe(n.fi + 'T00:00:00') : '', v.obs || '', n.t || '']; });
             const hojaLista = (cab, filas, color) => {
                 const ws = XLSX.utils.aoa_to_sheet([cab, ...filas], { cellDates: true });
@@ -19458,15 +19471,15 @@ async function maybeAutoStartTour() {
                 return ws;
             };
             const guia = XLSX.utils.aoa_to_sheet([['Cómo leer este Excel'], [],
-                ['Hoja del mes (misma estructura del Seguimiento diario Doc. Técnica): una fila por planta y complejidad, Backlog inicial, Nuevos ingresos del mes, los autorizados de cada día (lunes a sábado) y al final Avance acumulado, Pendiente, % Avance, Promedio diario (autorizados por día desde el inicio del seguimiento) y Días para cerrar (con fórmulas).'],
+                ['Hoja del mes (misma estructura del Seguimiento diario Doc. Técnica): una fila por planta (RMD del backlog: Backlog inicial, Nuevos ingresos del mes, autorizados de cada día) y debajo los autorizados separados en complejos y no complejos; un TOTAL igual. Columnas: los autorizados de cada día (lunes a sábado) y al final Avance acumulado, Pendiente, % Avance, Promedio diario (autorizados por día desde el inicio del seguimiento) y Días para cerrar (con fórmulas).'],
                 [`Inicio del seguimiento: ${inicioTxt} (el «Contar desde» de la lista verde de la pestaña BACKLOG; si está vacío, el 1 del mes). Para cambiar el inicio, cambia ese «Contar desde».`],
                 [`Partida inicial = RMD que ya estaban pendientes el ${inicioTxt}: los que se autorizaron desde ese día + los que siguen pendientes. Es un número fijo.`],
                 ['Solicitudes nuevas = RMD que llegaron después del inicio (pendientes: fecha de solicitud, registro o suspensión; autorizados: fecha de registro de esa versión en SAP). Hacen crecer el total a autorizar a medida que llegan.'],
                 ['Total a autorizar = Partida inicial + Solicitudes nuevas del mes = Autorizados + Pendientes. Autorizados = la lista verde «Autorizados del backlog» de Status RMD.'],
                 ['Un autorizado de domingo cuenta el lunes siguiente; los autorizados antes del inicio del seguimiento cuentan el día de inicio.'],
                 ['Autorizados: cada RMD autorizado con todos sus datos (lo guardado al autorizar + lo que dice hoy SAP de esa versión).'],
-                ['Pendientes: lo que falta autorizar hoy, con su complejidad, estatus, responsable y nota.'],
-                ['Complejidad: segmento «C…» de la línea de Observaciones de SAP (p. ej. 20261123JQ-1-C3.0-FI1.0-FA1.0-F2). C0.5 y C1.0 = NO COMPLEJO; más de C1.0 = COMPLEJO. Sin dato en la versión se toma la de la versión anterior del mismo producto y etapa; si tampoco hay, SIN COMPLEJIDAD. Lo cambiado a mano en Status RMD manda.'],
+                ['Pendientes: lo que falta autorizar hoy, con estatus, responsable y nota.'],
+                ['Complejidad (solo de lo autorizado): segmento «C…» de la línea de Observaciones de SAP (p. ej. 20261123JQ-1-C3.0-FI1.0-FA1.0-F2). C0.5 y C1.0 = NO COMPLEJO; más de C1.0 = COMPLEJO. Lo cambiado a mano en Status RMD manda. En la fila de complejos / no complejos, «% Avance» es la parte del avance de la planta.'],
                 ['Los autorizados a mano que en SAP siguen pendientes cuentan solo como autorizados (no se repiten en Pendientes).']]);
             guia['!cols'] = [{ wch: 130 }];
             estilo(guia, 0, 0, { font: { bold: true, sz: 13, color: { rgb: AZUL } } });
