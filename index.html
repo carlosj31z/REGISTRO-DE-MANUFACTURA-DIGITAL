@@ -19340,15 +19340,18 @@ async function maybeAutoStartTour() {
             const fechas = (ws, filas, r0) => filas.forEach((f, i) => f.forEach((val, j) => { const c = ws[XLSX.utils.encode_cell({ r: r0 + i, c: j })]; if (c && val instanceof Date) c.z = 'dd/mm/yyyy'; }));
             const PL = [['P1', 'ATE'], ['P2', 'LIMA']].filter(([p]) => en('planta', p));
             const CL = [['C', 'COMPLEJO'], ['N', 'NO COMPLEJO'], ['S', 'SIN COMPLEJIDAD']];
-            const nA = (p, c) => auts.filter((a) => (!p || a.p === p) && (!c || a.cx.clase === c)).length;
-            const nP = (p, c) => pends.filter((x) => (!p || x.it.v.planta === p) && (!c || x.cx.clase === c)).length;
+            const nA = (p, c, o) => auts.filter((a) => (!p || a.p === p) && (!c || a.cx.clase === c) && (!o || (o === 'bk') === (a.org === 'BACKLOG'))).length;
+            const nP = (p, c, o) => pends.filter((x) => (!p || x.it.v.planta === p) && (!c || x.cx.clase === c) && (!o || (o === 'bk') === !x.it.nuevo)).length;
+            // Partida inicial (backlog: ya estaba pendiente antes del mes) y lo que se suma con las solicitudes que llegan en el mes.
+            const ini = (p, c) => nA(p, c, 'bk') + nP(p, c, 'bk'), nue = (p, c) => nA(p, c, 'nue') + nP(p, c, 'nue');
 
             // 1) Seguimiento: una fila por planta y complejidad.
+            const iniT = ini('', ''), nueT = nue('', '');
             const seg = [[`SEGUIMIENTO DE AUTORIZADOS DEL BACKLOG · corte ${hoyTxt}`],
-                [`Partida = lo que había por autorizar${desde ? ` desde el ${desde}` : ''}: los autorizados del backlog${desde ? ` desde esa fecha` : ''} + los pendientes que quedan hoy. Avance = autorizados ÷ partida.`],
-                ['Complejidad según la línea de Observaciones de SAP: C0.5 y C1.0 = NO COMPLEJO; más de C1.0 = COMPLEJO (o lo cambiado a mano en Status RMD).'], [],
-                ['Planta', 'Complejidad', 'Partida (total a autorizar)', 'Autorizados', 'Pendientes', 'Avance %']];
-            const filaSeg = (pl, cl, p, c, tot) => { const a = nA(p, c), q = nP(p, c), t = a + q; return { v: [pl, cl, t, a, q, t ? a / t : 0], tot }; };
+                [`La partida inicial fue de ${iniT} RMD (backlog: ya pendientes antes del mes${desde ? `, contando los autorizados desde el ${desde}` : ''}). En el mes se sumaron ${nueT} solicitudes nuevas: total a autorizar ${iniT + nueT}. Este total puede seguir subiendo con las solicitudes que lleguen.`],
+                ['Avance = autorizados ÷ total a autorizar. Complejidad según la línea de Observaciones de SAP: C0.5 y C1.0 = NO COMPLEJO; más de C1.0 = COMPLEJO (o lo cambiado a mano en Status RMD).'], [],
+                ['Planta', 'Complejidad', 'Partida inicial (backlog)', '+ Solicitudes nuevas del mes', '= Total a autorizar', 'Autorizados', 'Pendientes', 'Avance %']];
+            const filaSeg = (pl, cl, p, c, tot) => { const a = nA(p, c), q = nP(p, c), t = a + q; return { v: [pl, cl, ini(p, c), nue(p, c), t, a, q, t ? a / t : 0], tot }; };
             const lineas = [];
             PL.forEach(([p, pl]) => {
                 CL.forEach(([c, cl]) => { if (c !== 'S' || nA(p, c) + nP(p, c)) lineas.push(filaSeg(pl, cl, p, c, false)); });
@@ -19359,30 +19362,43 @@ async function maybeAutoStartTour() {
             lineas.forEach((l) => seg.push(l.v));
             const wsS = XLSX.utils.aoa_to_sheet(seg);
             estilo(wsS, 0, 0, { font: { bold: true, sz: 14, color: { rgb: AZUL } } });
-            [1, 2].forEach((r) => estilo(wsS, r, 0, { font: { italic: true, color: { rgb: '595959' } } }));
-            cabecera(wsS, 4, 6, AZUL);
-            lineas.forEach((l, i) => { for (let c = 0; c < 6; c++) estilo(wsS, 5 + i, c, Object.assign({ border: { bottom: { style: 'thin', color: { rgb: GRIS } } } }, l.tot ? { font: { bold: true }, fill: { patternType: 'solid', fgColor: { rgb: CLARO } } } : {}, c >= 2 ? { alignment: { horizontal: 'center' } } : {}));
-                wsS[XLSX.utils.encode_cell({ r: 5 + i, c: 5 })].z = '0%'; });
-            wsS['!cols'] = [{ wch: 16 }, { wch: 18 }, { wch: 16 }, { wch: 12 }, { wch: 12 }, { wch: 10 }];
-            wsS['!merges'] = [0, 1, 2].map((r) => ({ s: { r, c: 0 }, e: { r, c: 5 } }));
+            estilo(wsS, 1, 0, { font: { bold: true, color: { rgb: '7C2D12' } }, alignment: { wrapText: true, vertical: 'top' } });
+            estilo(wsS, 2, 0, { font: { italic: true, color: { rgb: '595959' } }, alignment: { wrapText: true, vertical: 'top' } });
+            cabecera(wsS, 4, 8, AZUL);
+            estilo(wsS, 4, 2, { fill: { patternType: 'solid', fgColor: { rgb: '7030A0' } } }); estilo(wsS, 4, 3, { fill: { patternType: 'solid', fgColor: { rgb: 'C55A11' } } });
+            lineas.forEach((l, i) => { for (let c = 0; c < 8; c++) estilo(wsS, 5 + i, c, Object.assign({ border: { bottom: { style: 'thin', color: { rgb: GRIS } } } }, l.tot ? { font: { bold: true }, fill: { patternType: 'solid', fgColor: { rgb: CLARO } } } : {}, c >= 2 ? { alignment: { horizontal: 'center' } } : {}));
+                wsS[XLSX.utils.encode_cell({ r: 5 + i, c: 7 })].z = '0%'; });
+            wsS['!cols'] = [{ wch: 16 }, { wch: 18 }, { wch: 15 }, { wch: 15 }, { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 10 }];
+            wsS['!rows'] = [{ hpt: 22 }, { hpt: 34 }, { hpt: 30 }];
+            wsS['!merges'] = [0, 1, 2].map((r) => ({ s: { r, c: 0 }, e: { r, c: 7 } }));
 
             // 2) Avance por día: autorizados de cada día por planta y complejidad, acumulado, lo que falta y el avance.
-            const partida = auts.length + pends.length;
-            const porDia = new Map();
+            // Llegada de cada solicitud nueva del mes (fecha de solicitud; si no hay, de registro) y autorización de cada autorizado.
+            const iso = (d) => (d && d.isValid && d.isValid() ? d.format('YYYY-MM-DD') : '');
+            const filaSapDe = (a) => (a.cod && sap.get(`${a.p}|R${a.cod}`)) || (a.sol && sap.get(`${a.p}|S${a.sol}|${Number(a.ver) || 0}`)) || {};
+            const llegadas = [
+                ...auts.filter((a) => a.org !== 'BACKLOG').map((a) => { const f = filaSapDe(a); return iso(fd(f.fechaSolicitud) || fd(f.fechaRegistro) || fd(a.fa)); }),
+                ...pends.filter((x) => x.it.nuevo).map((x) => iso(x.it.v.fSol || x.it.v.fReg))].map((d) => d || 'sin fecha');
+            const porDia = new Map(), llegaDia = new Map();
             auts.forEach((a) => { const d = a.fa ? dayjs(a.fa).format('YYYY-MM-DD') : 'sin fecha'; if (!porDia.has(d)) porDia.set(d, []); porDia.get(d).push(a); });
-            const colsDia = []; PL.forEach(([p, pl]) => CL.forEach(([c, cl]) => { if (c !== 'S' || nA(p, c)) colsDia.push([p, c, `${pl} ${cl.toLowerCase()}`]); }));
-            const cabDia = ['Fecha de autorización', ...colsDia.map((x) => x[2]), 'Autorizados del día', 'Acumulado', `Pendientes (de ${partida})`, 'Avance %'];
-            let acum = 0;
-            const filasDia = [...porDia.keys()].sort().map((d) => { const l = porDia.get(d); acum += l.length;
-                return [d === 'sin fecha' ? 'sin fecha' : new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10))), ...colsDia.map(([p, c]) => l.filter((a) => a.p === p && a.cx.clase === c).length), l.length, acum, partida - acum, partida ? acum / partida : 0]; });
-            const wsD = XLSX.utils.aoa_to_sheet([[`AVANCE POR DÍA · partida ${partida} (${auts.length} autorizados + ${pends.length} pendientes hoy)`], [], cabDia, ...filasDia,
-                ['TOTAL', ...colsDia.map(([p, c]) => nA(p, c)), auts.length, auts.length, pends.length, partida ? auts.length / partida : 0]]);
+            llegadas.forEach((d) => llegaDia.set(d, (llegaDia.get(d) || 0) + 1));
+            const colsDia = []; PL.forEach(([p, pl]) => CL.forEach(([c, cl]) => { if (c !== 'S' || nA(p, c)) colsDia.push([p, c, `Autorizados ${pl} ${cl.toLowerCase()}`]); }));
+            const cabDia = ['Fecha', '+ Solicitudes nuevas del día', 'Total a autorizar (acumulado)', ...colsDia.map((x) => x[2]), 'Autorizados del día', 'Autorizados acumulados', 'Pendientes', 'Avance %'];
+            const dias = [...new Set([...porDia.keys(), ...llegaDia.keys()])].sort();
+            let acum = 0, total = iniT;
+            const fechaCel = (d) => (d === 'sin fecha' ? 'sin fecha' : new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10))));
+            const filasDia = [['Partida inicial', '', iniT, ...colsDia.map(() => ''), '', 0, iniT, 0],
+                ...dias.map((d) => { const l = porDia.get(d) || [], nu = llegaDia.get(d) || 0; acum += l.length; total += nu;
+                    return [fechaCel(d), nu || '', total, ...colsDia.map(([p, c]) => l.filter((a) => a.p === p && a.cx.clase === c).length || ''), l.length || '', acum, total - acum, total ? acum / total : 0]; })];
+            const wsD = XLSX.utils.aoa_to_sheet([[`AVANCE POR DÍA · partida inicial ${iniT} + ${nueT} solicitudes nuevas del mes = ${iniT + nueT} a autorizar · ${auts.length} autorizados · ${pends.length} pendientes`], [], cabDia, ...filasDia,
+                ['TOTAL', nueT, iniT + nueT, ...colsDia.map(([p, c]) => nA(p, c)), auts.length, auts.length, pends.length, iniT + nueT ? auts.length / (iniT + nueT) : 0]]);
             estilo(wsD, 0, 0, { font: { bold: true, sz: 13, color: { rgb: AZUL } } });
             cabecera(wsD, 2, cabDia.length, VERDE);
+            estilo(wsD, 2, 1, { fill: { patternType: 'solid', fgColor: { rgb: 'C55A11' } } });
             fechas(wsD, filasDia, 3);
             [...filasDia, null].forEach((_, i) => { const c = wsD[XLSX.utils.encode_cell({ r: 3 + i, c: cabDia.length - 1 })]; if (c) c.z = '0%'; });
-            for (let c = 0; c < cabDia.length; c++) estilo(wsD, 3 + filasDia.length, c, { font: { bold: true }, fill: { patternType: 'solid', fgColor: { rgb: CLARO } } });
-            wsD['!cols'] = cabDia.map((h, j) => ({ wch: j === 0 ? 14 : Math.max(11, Math.min(20, h.length + 2)) }));
+            for (let c = 0; c < cabDia.length; c++) { estilo(wsD, 3, c, { font: { bold: true, color: { rgb: '7030A0' } } }); estilo(wsD, 4 + filasDia.length - 1, c, { font: { bold: true }, fill: { patternType: 'solid', fgColor: { rgb: CLARO } } }); }
+            wsD['!cols'] = cabDia.map((h, j) => ({ wch: j === 0 ? 15 : Math.max(11, Math.min(22, h.length + 2)) }));
 
             // 3) Autorizados con todos los datos.
             const cabA = ['Planta', 'Área', 'Descripción', 'Código del máster', 'Versión', 'Código de solicitud', 'Código por defecto', 'Código agrupador', 'Etapa', 'Complejidad (SAP)', 'Clasificación',
@@ -19410,9 +19426,11 @@ async function maybeAutoStartTour() {
                 return ws;
             };
             const guia = XLSX.utils.aoa_to_sheet([['Cómo leer este Excel'], [],
-                ['Seguimiento: por planta y complejidad, cuánto había por autorizar (Partida), cuánto ya se autorizó, cuánto falta y el % de avance.'],
-                [`Partida = Autorizados + Pendientes. Autorizados = la lista verde «Autorizados del backlog» de Status RMD${desde ? ` (desde el ${desde}, el «Contar desde» de la pestaña)` : ''}. Pendientes = los que siguen pendientes hoy en la pestaña BACKLOG.`],
-                ['Avance por día: cuántos se autorizaron cada día (por planta y complejidad), el acumulado, cuántos faltan y el % de avance a esa fecha.'],
+                ['Seguimiento: por planta y complejidad, la partida inicial (backlog), las solicitudes nuevas que se sumaron en el mes, el total a autorizar, cuánto ya se autorizó, cuánto falta y el % de avance.'],
+                [`Partida inicial = RMD que ya estaban pendientes antes del mes (origen Backlog): los que se autorizaron${desde ? ` desde el ${desde} («Contar desde» de la pestaña)` : ''} + los que siguen pendientes. Es un número fijo para el mes.`],
+                ['Solicitudes nuevas del mes = RMD que entraron en el mes (origen Solicitud del mes), autorizados o pendientes. Hacen crecer el total a autorizar a medida que llegan.'],
+                ['Total a autorizar = Partida inicial + Solicitudes nuevas del mes = Autorizados + Pendientes. Autorizados = la lista verde «Autorizados del backlog» de Status RMD.'],
+                ['Avance por día: arranca en la partida inicial; cada día suma las solicitudes nuevas que llegaron (fecha de solicitud) y los autorizados de ese día (por planta y complejidad), con el acumulado, lo que falta y el % de avance a esa fecha.'],
                 ['Autorizados: cada RMD autorizado con todos sus datos (lo guardado al autorizar + lo que dice hoy SAP de esa versión).'],
                 ['Pendientes: lo que falta autorizar hoy, con su complejidad, estatus, responsable y nota.'],
                 ['Complejidad: segmento «C…» de la línea de Observaciones de SAP (p. ej. 20261123JQ-1-C3.0-FI1.0-FA1.0-F2). C0.5 y C1.0 = NO COMPLEJO; más de C1.0 = COMPLEJO. Sin dato en la versión se toma la de la versión anterior del mismo producto y etapa; si tampoco hay, SIN COMPLEJIDAD. Lo cambiado a mano en Status RMD manda.'],
