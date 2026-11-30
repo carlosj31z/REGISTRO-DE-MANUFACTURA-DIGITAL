@@ -770,6 +770,13 @@
         .chip-sap { display: inline-block; max-width: 7.5rem; overflow: hidden; text-overflow: ellipsis; font-size: 9.5px; line-height: 1.3; font-weight: 600; padding: 0 0.3rem; border-radius: 0.3rem; border: 1px solid transparent; cursor: help; }
         .chip-sap--ing  { color: rgb(var(--info-rgb));   background: rgb(var(--info-rgb) / 0.12);   border-color: rgb(var(--info-rgb) / 0.35); }
         .chip-sap--susp { color: rgb(var(--danger-rgb)); background: rgb(var(--danger-rgb) / 0.12); border-color: rgb(var(--danger-rgb) / 0.35); }
+        .aut-cuenta-chip { display:inline-flex; align-items:center; gap:4px; margin-left:6px; padding:1px 7px; border-radius:999px; font-size:10px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; line-height:16px; white-space:nowrap; vertical-align:middle; border:1px solid transparent; }
+        .aut-cuenta-chip.bk { color:rgb(var(--plum-rgb)); background:rgb(var(--plum-rgb) / 0.14); border-color:rgb(var(--plum-rgb) / 0.4); }
+        .aut-cuenta-chip.nue { color:rgb(var(--copper-rgb)); background:rgb(var(--copper-rgb) / 0.14); border-color:rgb(var(--copper-rgb) / 0.4); }
+        .gaut-chip.aut-cuenta-chip { margin-left:0; text-transform:none; letter-spacing:0; }
+        .sts-aut-cuenta { display:flex; flex-direction:column; align-items:center; gap:1px; line-height:1.25; }
+        .sts-aut-cuenta .bk { color:rgb(var(--plum-rgb)); font-weight:600; }
+        .sts-aut-cuenta .nue { color:rgb(var(--copper-rgb)); font-weight:600; }
         .chip-sap--sol  { color: rgb(var(--plum-rgb));   background: rgb(var(--plum-rgb) / 0.12);   border-color: rgb(var(--plum-rgb) / 0.35); }
         .chip-sap--sin  { color: rgb(var(--danger-rgb)); background: transparent; border-color: rgb(var(--danger-rgb) / 0.5); border-style: dashed; }
         .chip-sap--otro { color: rgb(var(--copper-rgb)); background: rgb(var(--copper-rgb) / 0.12); border-color: rgb(var(--copper-rgb) / 0.35); }
@@ -9050,6 +9057,50 @@ async function downloadPlanProduccionFromCloud() {
             });
             return ms === null ? null : { ms, conHora, manual: false };
         }
+        // ---- Autorizados: del backlog o de una solicitud nueva (pedido de Carlos, 30/11/2026) ----
+        // La misma regla que «Autorizados en el mes» de la lámina 2 y la Ruta 1 (StatusRmd._datosBacklogMes → cuentaRmd): el RMD con
+        // que se autorizó la etapa se registró en un mes anterior al de la autorización, o su versión anterior seguía suspendida
+        // desde un mes anterior → del backlog; si no → solicitud nueva. Autorizadas a mano: del backlog (como en la Ruta 1).
+        let cacheCuentaAut = null;
+        function clasificadorCuentaAut() {
+            const filas = rmdAutorizadosDetalle, dia = dayjs().format('YYYY-MM-DD');
+            if (!Array.isArray(filas) || !filas.some(f => f.planta) || typeof StatusRmd === 'undefined' || !StatusRmd._datosBacklogMes) return null;
+            const c = cacheCuentaAut;
+            if (c && c.filas === filas && c.traz === trazabilidadSap && c.prec === rmdPrecisoDatos && c.dia === dia) return c.fn;
+            let fn = null;
+            try { const g = StatusRmd._datosBacklogMes(filas, trazabilidadSap, dayjs().startOf('day'), rmdPrecisoDatos); fn = g && typeof g.cuentaRmd === 'function' ? g.cuentaRmd : null; }
+            catch (err) { console.warn('Autorizados del backlog / solicitudes nuevas: sin clasificar', err); }
+            cacheCuentaAut = { filas, traz: trazabilidadSap, prec: rmdPrecisoDatos, dia, fn };
+            return fn;
+        }
+        // { bk: true|false, porque, rmd } o null (sin fecha de autorización o sin los RMD de SAP).
+        function cuentaAutorizadoDeFila(f, origen) {
+            if (!f || origen === 'caract') return null;
+            if (f.estado === 'autorizado') return { bk: true, rmd: '', porque: 'Autorizada a mano en esta página (sin RMD autorizado en SAP): cuenta como del backlog, como en la Ruta 1.' };
+            if (f.estado !== 'sap' || !f.d || !Array.isArray(f.d.candidatos)) return null;
+            let fila = null, t0 = -Infinity;
+            f.d.candidatos.forEach(cn => {
+                if (cn.sinRmd || cn.pendiente) return;
+                const x = filaDetalleDeEntrada(cn) || {}, h = x.fechaAutorizacionHora ? Date.parse(x.fechaAutorizacionHora) : NaN;
+                const t = Number.isFinite(h) ? h : fechaSapDiaMs(x.fechaAutorizacion);
+                if (t !== null && t > t0) { t0 = t; fila = x; }
+            });
+            const rmd = fila ? String(fila.codigo || '').trim() : '';
+            if (!rmd) return null;
+            const fn = clasificadorCuentaAut(), r = fn ? fn(rmd, dayjs(t0).format('YYYY-MM')) : null;
+            return r ? { bk: r.cuenta === 'Backlog', rmd, porque: `RMD ${rmd}. ${r.porque}` } : null;
+        }
+        function chipCuentaAutHtml(f, origen) {
+            const r = cuentaAutorizadoDeFila(f, origen);
+            if (!r) return '';
+            return `<span class="aut-cuenta-chip ${r.bk ? 'bk' : 'nue'}" title="${escapeHtmlRmdConfig(r.porque)}">${r.bk ? 'Backlog' : 'Solicitud nueva'}</span>`;
+        }
+        // Cuántas del backlog y cuántas de solicitudes nuevas en una lista de autorizadas (para los totales del mes y de cada día).
+        function conteoCuentaAut(filas, origen) {
+            let bk = 0, nue = 0, sin = 0;
+            filas.forEach(f => { const r = cuentaAutorizadoDeFila(f, origen); if (!r) sin++; else if (r.bk) bk++; else nue++; });
+            return { bk, nue, sin, hay: bk + nue > 0 };
+        }
         const autorizadaHoy = (fa) => !!(fa && dayjs(fa.ms).isSame(dayjs(), 'day'));
         // «Nuevo»: autorizada en SAP después de los datos de la sincronización anterior (lo que trajo el último «Enviar a Status RMD»).
         function autorizadaNueva(fa) {
@@ -9276,11 +9327,14 @@ async function downloadPlanProduccionFromCloud() {
             if (proximos.length) extra.push(`próximo inicio ${dayjs(proximos[0]).format('DD/MM')}`);
             const fuera = filas.filter(f => f.fueraPrograma).length;
             if (fuera) extra.push(`${fuera} de programas anteriores`);
+            const cu = conteoCuentaAut(filas, origen);
+            const cuenta = cu.hay ? `<span class="gaut-bloque"><small>Backlog o nueva</small><span><span class="gaut-chip aut-cuenta-chip bk" title="Autorizados que venían del backlog"><span>Backlog</span><b>${cu.bk}</b></span><span class="gaut-chip aut-cuenta-chip nue" title="Autorizados de solicitudes nuevas del mes"><span>Solicitud nueva</span><b>${cu.nue}</b></span>${cu.sin ? `<span class="gaut-chip" title="Sin el RMD de SAP para clasificarlos"><span>Sin dato</span><b>${cu.sin}</b></span>` : ''}</span></span>` : '';
             return `<tr class="fila-grupo-aut${dia === hoyTxt ? ' fila-grupo-aut--hoy' : ''}"><td colspan="${colspan}">
                 <button type="button" class="gaut-btn" aria-expanded="${abierto}" onclick="toggleGrupoAut(this,'${origen}','${dia}')" title="${abierto ? 'Ocultar' : 'Ver'} el detalle de los autorizados de este día">
                     <span class="gaut-flecha" aria-hidden="true">▸</span>
                     <span class="gaut-fecha"><b>${esc(tit)}</b><small>${esc(sub)}</small></span>
                     <span class="gaut-total"><b>${filas.length}</b><small>${filas.length === 1 ? 'autorizado' : 'autorizados'}</small></span>
+                    ${cuenta}
                     <span class="gaut-bloque"><small>Por usuario</small><span>${chips(usuarios, 'gaut-chip--usuario')}</span></span>
                     <span class="gaut-bloque"><small>Por etapa</small><span>${chips(etapas, 'gaut-chip--etapa')}</span></span>
                     <span class="gaut-bloque"><small>Por planta</small><span>${chips(plantas, 'gaut-chip--planta')}</span></span>
@@ -9306,7 +9360,9 @@ async function downloadPlanProduccionFromCloud() {
                 const mano = l.filter(f => f.estado === 'autorizado').length, fuera = l.filter(f => f.fueraPrograma).length;
                 const nombre = dayjs(mes + '-01').format('MMMM YYYY');
                 const partes = [`${l.length - mano} en SAP`, mano ? `${mano} a mano` : '', fuera ? `${fuera} de programas anteriores` : ''].filter(Boolean).join(' · ');
-                return `<tr class="fila-mes-aut"><td colspan="${colspan}" style="padding:10px 12px 4px;font-size:12px;font-weight:700;letter-spacing:.04em;color:rgb(110 231 183)">${escapeHtmlRmdConfig(nombre.charAt(0).toUpperCase() + nombre.slice(1))}: ${plural(l.length, 'autorizado', 'autorizados')} <span style="font-weight:500;opacity:.8">(${escapeHtmlRmdConfig(partes)})</span></td></tr>`;
+                const cu = conteoCuentaAut(l, origen);
+                const cuenta = cu.hay ? ` <span class="aut-cuenta-chip bk" title="Venían del backlog (registro o suspensión de la versión anterior en un mes anterior; a mano también)">${cu.bk} del backlog</span><span class="aut-cuenta-chip nue" title="Solicitudes nuevas del mes (registradas en el mes, master nuevo o versión anterior suspendida en el mismo mes)">${cu.nue} ${cu.nue === 1 ? 'solicitud nueva' : 'solicitudes nuevas'}</span>${cu.sin ? `<span style="font-weight:500;opacity:.8"> · ${cu.sin} sin dato</span>` : ''}` : '';
+                return `<tr class="fila-mes-aut"><td colspan="${colspan}" style="padding:10px 12px 4px;font-size:12px;font-weight:700;letter-spacing:.04em;color:rgb(110 231 183)">${escapeHtmlRmdConfig(nombre.charAt(0).toUpperCase() + nombre.slice(1))}: ${plural(l.length, 'autorizado', 'autorizados')} <span style="font-weight:500;opacity:.8">(${escapeHtmlRmdConfig(partes)})</span>${cuenta}</td></tr>`;
             };
             let mesAnt = null;
             return pend.map(filaHtml).join('') + dias.map(dia => {
@@ -9518,7 +9574,7 @@ async function downloadPlanProduccionFromCloud() {
                 return {
                     etapa: `<span class="etapa-label-celda"><span class="text-emerald-300 cursor-pointer hover:underline" onclick="${verDetalle}" title="Ver el código y el RMD de esta etapa">${label}</span><span class="chip-sap-fila">${chip}</span></span>`,
                     estatus: ESTATUS_AUTORIZADO_HTML, resp: htmlAutorizador(autorizadorDeFila(f)),
-                    accion: `<span class="badge-autorizado-sap" title="${esc(c && !c.sinRmd ? `Autorizado en SAP: ${textoCandidato(c)}` : 'Resuelta en SAP')}">Autorizado</span>${fechaAutorizacionHtml(f, origen)}`
+                    accion: `<span class="badge-autorizado-sap" title="${esc(c && !c.sinRmd ? `Autorizado en SAP: ${textoCandidato(c)}` : 'Resuelta en SAP')}">Autorizado</span>${fechaAutorizacionHtml(f, origen)}${chipCuentaAutHtml(f, origen)}`
                 };
             }
             if (f.estado === 'autorizado') {
@@ -9526,7 +9582,7 @@ async function downloadPlanProduccionFromCloud() {
                 return {
                     etapa: `<span class="etapa-label-celda"><span class="etapa-autorizada-manual line-through cursor-pointer" onclick="${verDetalle}" title="Ver el código y el RMD de esta etapa">${label}</span><span class="chip-sap-fila">${chip}<span class="nota-manual" title="Autorizada a mano${m && m.f ? ' el ' + dayjs(m.f).format('DD/MM/YYYY HH:mm') : ''}. Caduca sola cuando SAP la autorice o registre una versión nueva.">a mano${m && m.f ? ' · ' + dayjs(m.f).format('DD/MM') : ''}</span></span></span>`,
                     estatus: ESTATUS_AUTORIZADO_HTML, resp: '<span class="text-slate-500" title="Autorizada a mano en esta página: SAP aún no registra quién la autorizó">—</span>',
-                    accion: `<button onclick="${toggle}('${mat}','${fija}')" class="text-[10px] font-medium text-slate-400 hover:text-slate-200 border border-slate-600 hover:border-slate-400 px-1.5 py-0.5 rounded transition-colors" title="Revertir la autorización manual de esta etapa">Revertir</button>${fechaAutorizacionHtml(f, origen)}`
+                    accion: `<button onclick="${toggle}('${mat}','${fija}')" class="text-[10px] font-medium text-slate-400 hover:text-slate-200 border border-slate-600 hover:border-slate-400 px-1.5 py-0.5 rounded transition-colors" title="Revertir la autorización manual de esta etapa">Revertir</button>${fechaAutorizacionHtml(f, origen)}${chipCuentaAutHtml(f, origen)}`
                 };
             }
             const estatusActual = estatusDeFila(f), valorActual = responsableDeFila(f);
@@ -14247,8 +14303,13 @@ async function maybeAutoStartTour() {
                     ['P1', 'P2'].forEach((pl) => {
                         const c = r1[pl]; c.autBk = 0; c.autMes = 0;
                         (c.items || []).filter((it) => it.cat === 'aut').forEach((it) => {
-                            const k = it.rmd ? cuentaDe.get(`${pl}|${it.rmd}`) : undefined;
-                            it.bk = k !== 'Solicitados del mes';
+                            // Antes, si su RMD no estaba en la lista (hoy ya no está Autorizado: se suspendió o tiene versión nueva después
+                            // de autorizarse en el mes), iba siempre al backlog y el reparto no cuadraba con el cálculo de la etapa. Ahora
+                            // se le aplica la misma regla con su RMD; solo las autorizadas a mano (sin RMD) van al backlog.
+                            let k = it.rmd ? cuentaDe.get(`${pl}|${it.rmd}`) : undefined;
+                            if (!k && it.rmd && typeof g.cuentaRmd === 'function') { const r = g.cuentaRmd(it.rmd, String(it.fAut || '').slice(0, 7)); if (r) k = r.cuenta; }
+                            if (k) it.bk = k !== 'Solicitados del mes';
+                            else if (it.manual || !it.rmd) it.bk = true;
                             if (it.bk) c.autBk++; else c.autMes++;
                         });
                     });
@@ -14838,7 +14899,7 @@ async function maybeAutoStartTour() {
                             ${etapa('Control de cambio', c.cc, 'cc', `${tagResp('PRO')}<b>${nD(c.ccPro, det('ccPro'))}</b>${tagResp('ASC')}<b>${nD(c.ccAsc, det('ccAsc'))}</b>`, 'cc', 'cc')}
                         </div>
                         ${etapa('Por revisión', c.rev, 'doc', tagResp('DOC'), 'rev', 'rev')}
-                        ${etapa('Autorizado', c.aut, 'ok', ruta === 'r1' && Number.isFinite(c.autBk) ? `${c.autBk} del backlog · ${c.autMes} del mes` : '', autKey || 'aut', 'aut')}
+                        ${etapa('Autorizado', c.aut, 'ok', ruta === 'r1' && Number.isFinite(c.autBk) ? `<span class="sts-aut-cuenta"><span class="bk">${foto ? numOGuion(c.autBk) : nD(c.autBk, det('autBk'))} del backlog</span><span class="nue">${foto ? numOGuion(c.autMes) : nD(c.autMes, det('autNue'))} ${c.autMes === 1 ? 'solicitud nueva' : 'solicitudes nuevas'}</span></span>` : '', autKey || 'aut', 'aut')}
                     </div>
                     ${debajo}
                 </div>
@@ -14866,7 +14927,7 @@ async function maybeAutoStartTour() {
             const nD = foto ? (n) => numOGuion(n) : nDet;
             const max = Math.max(s('doc'), s('pro'), s('asc'), 1);
             const barra = (k, lbl) => `<div class="sts-barra ${k}"><span class="lbl">${lbl}</span><span class="pista"><i style="width:${Math.round((s(k) / max) * 100)}%"></i></span><span class="n">${nD(s(k), `r1|ambas|${k}`)}</span></div>`;
-            const autDet = Number.isFinite(a.autBk) || Number.isFinite(b.autBk) ? ` · ${(a.autBk || 0) + (b.autBk || 0)} del backlog · ${(a.autMes || 0) + (b.autMes || 0)} del mes` : '';
+            const autDet = Number.isFinite(a.autBk) || Number.isFinite(b.autBk) ? ` · ${nD((a.autBk || 0) + (b.autBk || 0), 'r1|ambas|autBk')} del backlog · ${nD((a.autMes || 0) + (b.autMes || 0), 'r1|ambas|autNue')} de solicitudes nuevas` : '';
             return `<div class="sts-ruta sts-cons">
                 <div>
                     <div class="sts-planta">Consolidado P1 + P2 <span class="sts-total prog">Programa ${total}</span> <span class="sts-chip">${pend} pendientes · ${aut} autorizados${autDet}</span></div>
@@ -15602,7 +15663,7 @@ async function maybeAutoStartTour() {
         };
         const COLUMNAS_DET = {
             cuadro: ['planta', 'mes', 'como', 'codigo', 'desc', 'version', 'etapa', 'estado', 'fSol', 'fReg', 'fIng', 'fAut', 'fSusp', 'prodEstado', 'fuera', 'codDef', 'obs'],
-            r1: ['planta', 'm', 'producto', 'etapa', 'situacion', 'estatus', 'resp', 'codigo', 'desc', 'version', 'estado', 'material', 'obs'],
+            r1: ['planta', 'm', 'producto', 'etapa', 'situacion', 'como', 'estatus', 'resp', 'codigo', 'desc', 'version', 'estado', 'material', 'obs'],
             r2: ['planta', 'codigo', 'desc', 'version', 'etapa', 'estado', 'situacion', 'estatus', 'resp', 'fSol', 'fAut', 'codDef', 'obs'],
             acu: ['planta', 'm', 'producto', 'etapa', 'desde', 'hasta', 'dias', 'como', 'codigo', 'desc', 'version', 'estado', 'material', 'obs'],
             lam: ['planta', 'como', 'codigo', 'desc', 'version', 'etapa', 'estado', 'fSol', 'fReg', 'fAut', 'fSusp', 'obs']
@@ -15684,10 +15745,11 @@ async function maybeAutoStartTour() {
 
         // Ruta 1 y 2: lo que cuenta cada casilla (Pendientes, Borrador, …, Autorizado), cada responsable y el total.
         const NOMBRES_RUTA = { pend: 'Pendientes', bor: 'Borrador', ing: 'Ingresar', flu: 'Flujo SAP', rev: 'Por revisión', aut: 'Autorizados', cc: 'Control de cambio',
-            ccPro: 'Control de cambio · PRO', ccAsc: 'Control de cambio · ASC', sinEst: 'Pendientes sin estatus', doc: 'Pendientes de DOC', pro: 'Pendientes de PRO', asc: 'Pendientes de ASC', todo: 'Todo' };
+            autBk: 'Autorizados del backlog', autNue: 'Autorizados de solicitudes nuevas', ccPro: 'Control de cambio · PRO', ccAsc: 'Control de cambio · ASC', sinEst: 'Pendientes sin estatus', doc: 'Pendientes de DOC', pro: 'Pendientes de PRO', asc: 'Pendientes de ASC', todo: 'Todo' };
         function enCasilla(it, k) {
             if (k === 'todo') return true;
             if (k === 'aut') return it.cat === 'aut';
+            if (k === 'autBk' || k === 'autNue') return it.cat === 'aut' && !!it.bk === (k === 'autBk');
             if (it.cat !== 'pend') return false;
             const campo = CAMPO_ESTATUS[it.estatus] || '';
             if (k === 'pend') return true;
@@ -15698,6 +15760,7 @@ async function maybeAutoStartTour() {
         }
         function filaRuta1(it) {
             const base = { planta: it.pl, m: it.m, producto: it.producto, etapa: etapaTxt(it.etapa) || '—', situacion: it.cat === 'aut' ? 'Autorizado' : 'Pendiente',
+                como: it.cat === 'aut' ? (it.bk ? `Del backlog${it.manual ? ' (autorizada a mano)' : ''}` : 'Solicitud nueva del mes') : '',
                 estatus: it.cat === 'aut' ? [it.manual ? 'Autorizado a mano' : '', it.fuera ? 'Ya no está en el programa de hoy' : '', it.reabierto ? 'Autorizado en el mes; hoy vuelve a estar pendiente (versión nueva o suspendido)' : ''].filter(Boolean).join(' · ') : (it.estatus || 'Sin estatus'), resp: it.resp || '' };
             if (!it.d) return Object.assign(base, { estado: 'Sin árbol de producción', obs: `Para revisar en Producción${typeof it.revisar === 'string' ? `: ${it.revisar}` : ''}` });
             // El RMD que decide la etapa: el pendiente (como en Producción) o, si ya está resuelta, el de versión más alta.
@@ -15718,12 +15781,12 @@ async function maybeAutoStartTour() {
             const plantas = pl === 'ambas' ? ['P1', 'P2'] : [pl];
             const items = plantas.flatMap((x) => (R[x] && R[x].items) || []).filter((it) => enCasilla(it, k));
             // En la Ruta 1 «todo» son las etapas pendientes: sus autorizados tienen su propio detalle.
-            const numero = plantas.reduce((t, x) => t + (R[x] ? (k === 'todo' ? (ruta === 'r1' ? 0 : R[x].aut) + R[x].pend : R[x][k]) : 0), 0);
+            const numero = plantas.reduce((t, x) => t + (R[x] ? (k === 'todo' ? (ruta === 'r1' ? 0 : R[x].aut) + R[x].pend : k === 'autNue' ? R[x].autMes : R[x][k]) : 0), 0);
             const orden = (a, b) => a.planta.localeCompare(b.planta) || String(a.m || a.codigo).localeCompare(String(b.m || b.codigo)) || String(a.etapa).localeCompare(String(b.etapa));
             const nombre = k === 'todo' ? (ruta === 'r1' ? 'Etapas pendientes' : 'Todos los RMD') : NOMBRES_RUTA[k];
             return { tipo: ruta, pl, titulo: `${nombre} · ${ruta === 'r1' ? 'Ruta 1, programa' : 'Ruta 2, caracterizaciones'}`,
                 sub: pl === 'ambas' ? 'P1 y P2 · Plantas Ate y Lima' : PLANTAS[pl], numero, filas: items.map(ruta === 'r1' ? filaRuta1 : filaRuta2).sort(orden),
-                explica: ruta === 'r1' ? 'Cada etapa pendiente de los productos programados, contada como en Producción (una vez aunque la compartan varias presentaciones), con su Estatus y responsable. El RMD es el que deja pendiente la etapa. Los autorizados de la Ruta 1 son las etapas autorizadas en el mes, como los grupos por día de Producción; del backlog o del mes según su RMD en «Autorizados en el mes» del status general (autorizadas a mano: del backlog). Se acumulan en el mes: una etapa autorizada de un producto que estuvo en el programa del mes sigue contando aunque una carga nueva del programa lo haya sacado («Ya no está en el programa de hoy»), y los Programados la incluyen.'
+                explica: ruta === 'r1' ? 'Cada etapa pendiente de los productos programados, contada como en Producción (una vez aunque la compartan varias presentaciones), con su Estatus y responsable. El RMD es el que deja pendiente la etapa. Los autorizados de la Ruta 1 son las etapas autorizadas en el mes, como los grupos por día de Producción; del backlog o de una solicitud nueva con la regla de «Autorizados en el mes» del status general aplicada a su RMD, aunque hoy ya no esté Autorizado (autorizadas a mano: del backlog); columna «Cuenta como». Se acumulan en el mes: una etapa autorizada de un producto que estuvo en el programa del mes sigue contando aunque una carga nueva del programa lo haya sacado («Ya no está en el programa de hoy»), y los Programados la incluyen.'
                     : 'RMD de SAP con Motivo CARACTERIZACION. Autorizado o Suspendido en SAP cuenta como autorizado; el resto, como pendiente, con el Estatus elegido en la tabla de caracterizaciones.' };
         }
 
@@ -17294,17 +17357,27 @@ async function maybeAutoStartTour() {
                 const desde = v.estado === 'SUSPENDIDO' ? suspDe(v) : v.fReg;   // ya pendiente antes del mes (sin fecha = antes de 2026)
                 return !desde || desde.isBefore(iniMes);
             });
+            // Del backlog o de una solicitud nueva (reglas de Carlos, 09/11/2026), para un RMD autorizado en el mes «mesAut»: se
+            // registró en un mes anterior (Regla 2) o su versión anterior sigue suspendida desde un mes anterior (Regla 1) → del
+            // backlog; si no (master nuevo, o versión anterior suspendida el mismo mes) → solicitud nueva del mes (Regla 3).
+            // Pedido de Carlos (30/11/2026): la misma regla en todo lo que muestra autorizados (Ruta 1, Producción), aunque hoy el RMD
+            // ya no esté Autorizado (se suspendió o tiene versión nueva después de autorizarse).
+            const cuentaAutorizado = (v, mesAut) => {
+                const ant = anteriorDe(v), fS = ant ? suspDe(ant) : null;
+                if (v.fReg && mesDe(v.fReg) < mesAut) return { ant, fS, cuenta: 'Backlog', regla: 'Regla 2', porque: `Se registró el ${dd(v.fReg)}, en un mes anterior: autorizado del backlog.` };
+                if (ant && ant.estado === 'SUSPENDIDO' && (!fS || mesDe(fS) < mesAut)) return { ant, fS, cuenta: 'Backlog', regla: 'Regla 1', porque: `Se registró en el mes, pero su versión anterior se suspendió ${fS ? `el ${dd(fS)}` : 'antes de 2026'}: autorizado del backlog.` };
+                return { ant, fS, cuenta: 'Solicitados del mes', regla: 'Regla 3', porque: ant ? 'Se registró en el mes y su versión anterior se suspendió ese mismo mes: autorizado de una solicitud nueva.' : 'Se registró en el mes (master nuevo): autorizado de una solicitud nueva.' };
+            };
+            const porCodigo = new Map();
+            versiones.forEach((v) => { const c = String(v.codigo || '').trim(); if (c && !porCodigo.has(c)) porCodigo.set(c, v); });
+            // cuentaRmd('2202609552', '2026-11') → { cuenta: 'Backlog' | 'Solicitados del mes', regla, porque } o null si no está en SAP.
+            const cuentaRmd = (codigo, mesAut) => { const v = porCodigo.get(String(codigo || '').trim()); return v ? cuentaAutorizado(v, mesAut || mes) : null; };
             // Autorizados del mes hasta la fecha de corte (siguen Autorizados)
             const aut = [], vistos = new Set();
             versiones.forEach((v) => {
                 if (v.estado !== 'AUTORIZADO' || !v.fAut || v.fAut.isBefore(iniMes) || v.fAut.isAfter(fin) || vistos.has(`${v.planta}|${v.codigo}`)) return;
                 vistos.add(`${v.planta}|${v.codigo}`);
-                const ant = anteriorDe(v), fS = ant ? suspDe(ant) : null;
-                let cuenta, regla, porque;
-                if (v.fReg && mesDe(v.fReg) < mes) { cuenta = 'Backlog'; regla = 'Regla 2'; porque = `Se registró el ${dd(v.fReg)}, en un mes anterior: autorizado del backlog.`; }
-                else if (ant && ant.estado === 'SUSPENDIDO' && (!fS || mesDe(fS) < mes)) { cuenta = 'Backlog'; regla = 'Regla 1'; porque = `Se registró este mes, pero su versión anterior se suspendió ${fS ? `el ${dd(fS)}` : 'antes de 2026'}: autorizado del backlog.`; }
-                else { cuenta = 'Solicitados del mes'; regla = 'Regla 3'; porque = ant ? 'Se registró este mes y su versión anterior se suspendió este mes: autorizado del mes.' : 'Se registró este mes (master nuevo): autorizado del mes.'; }
-                aut.push({ v, ant, fS, cuenta, regla, porque, ultima: esUltima(v) });
+                aut.push(Object.assign({ v }, cuentaAutorizado(v, mes), { ultima: esUltima(v) }));
             });
             // Tabla 3 (pedido de Carlos, 11/11/2026): los INACTIVO del análisis de suspendidos (fijos: 1 083 ATE / 453 LIMA desde el 27/11/2026) con lo
             // que hay hoy en SAP de cada código, y los que hoy están Suspendidos en SAP (última versión de su master, sin los
@@ -17340,7 +17413,7 @@ async function maybeAutoStartTour() {
             ['P1', 'P2'].forEach((pl) => { resumen[pl].INACTIVO = RMD_INACTIVOS[pl].size; });
             // Autorizados al corte (los que suma la tarjeta RMD AUTORIZADOS): última versión de cada master hoy Autorizada.
             const autCorte = [...ultimas].filter((v) => v.estado === 'AUTORIZADO' && resumen[v.planta]);
-            return { corte, mes, pend, susp, aut, dec, resumen, omitidos, susNoPend, autCorte, reemplazados, inactMes };
+            return { corte, mes, pend, susp, aut, dec, resumen, omitidos, susNoPend, autCorte, reemplazados, inactMes, cuentaRmd };
         }
         const NOMBRE_PLANTA_BK = { P1: 'ATE', P2: 'LIMA' };
         const SUGERENCIA_BK = { A: 'ACTUALIZAR', R: 'REVISAR', P: 'PASAR A INACTIVO', N: 'NO CONSIDERAR' };
