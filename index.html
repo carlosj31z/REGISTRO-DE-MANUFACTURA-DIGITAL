@@ -18835,7 +18835,7 @@ async function maybeAutoStartTour() {
             const nP = (p) => lista.filter((a) => a.p === p).length;
             const btnCx = (v, t) => `<button type="button" class="bkl-cxbtn" data-bkl-aut-cx="${v}" aria-pressed="${autCx === v}">${t}</button>`;
             return `<section class="bkl-autsec">
-                <h3>Autorizados del backlog <span class="n">${lista.length}</span><span class="sub">ATE ${nP('P1')} · LIMA ${nP('P2')}</span>${btnCx('', 'Todos')}${btnCx('C', `Complejos ${cxN.C}`)}${btnCx('N', `No complejos ${cxN.N}`)}${cxN.S ? btnCx('S', `Sin complejidad ${cxN.S}`) : ''}<button type="button" class="sts-btn sts-btn-primario" data-bkl-aut-exportar title="Descarga en Excel los autorizados del backlog que se ven (con Contar desde, planta, búsqueda y complejidad), con todos sus datos">Exportar autorizados</button><label class="bkl-desde" title="Solo se listan y cuentan los autorizados desde esta fecha">Contar desde <input type="date" class="bkl-comp" data-bkl-aut-desde value="${esc(autDesde)}"></label></h3>
+                <h3>Autorizados del backlog <span class="n">${lista.length}</span><span class="sub">ATE ${nP('P1')} · LIMA ${nP('P2')}</span>${btnCx('', 'Todos')}${btnCx('C', `Complejos ${cxN.C}`)}${btnCx('N', `No complejos ${cxN.N}`)}${cxN.S ? btnCx('S', `Sin complejidad ${cxN.S}`) : ''}<button type="button" class="sts-btn sts-btn-primario" data-bkl-aut-exportar title="Excel de seguimiento: partida (autorizados + pendientes), avance por planta y complejidad, avance por día y las listas con todos los datos">Exportar seguimiento</button><label class="bkl-desde" title="Solo se listan y cuentan los autorizados desde esta fecha">Contar desde <input type="date" class="bkl-comp" data-bkl-aut-desde value="${esc(autDesde)}"></label></h3>
                 <div class="bkl-tabla-scroll"><table class="bkl-tabla verde">
                     <thead><tr><th>Planta</th><th>Área</th><th>Descripción</th><th>Etapa</th><th>Complejidad</th><th>Estado</th><th>Usuario de ingreso · Fecha de compromiso · Fecha de ingreso</th><th>Estatus</th><th>Autorizado por</th><th>Observación (de SAP)</th><th>Nota</th></tr></thead>
                     <tbody>${vis.length ? '' : `<tr><td colspan="11" class="pie">${autCx ? 'Ningún autorizado con esta complejidad.' : `Ningún autorizado del backlog desde el ${esc(dayjs(autDesde).format('DD/MM/YYYY'))}.`}</td></tr>`}${vis.map((a) => { const o = String(a.o || ''); return `<tr>
@@ -19285,7 +19285,7 @@ async function maybeAutoStartTour() {
             const filt = modelo.items.filter((it) => pasaFiltros(it, false));
             const lista = vista.orden === 'prio' ? ordenar(filt) : ordenarExcel(filt);
             const cab = CAB_XLS;
-            const d = (x) => (x && x.isValid && x.isValid() ? new Date(Date.UTC(x.year(), x.month(), x.date())) : '');
+            const d = (x) => (x && x.isValid && x.isValid() ? new Date(x.year(), x.month(), x.date()) : '');   // local: con UTC salía el día anterior
             const filas = lista.map((x) => {
                 const it = x.it, v = it.v, n = notaDe(it) || {}, cb = it.cambio;
                 return [PLANTA_NOMBRE[v.planta], it.seccion || '', v.desc || '', v.codigo || (v.sol ? `Solicitud ${v.sol}` : ''), v.version || '', it.etapa || '', String(v.estado || '').toUpperCase(), prodEstDe(it),
@@ -19317,41 +19317,165 @@ async function maybeAutoStartTour() {
             XLSX.writeFile(wb, `Backlog_RMD_${modelo.corte.format('YYYY-MM-DD')}.xlsx`, { cellStyles: true });
         }
 
-        // ---------- Exportar autorizados del backlog (30/11/2026) ----------
-        // Pedido de Carlos: «que se puedan exportar los autorizados con toda la info». Lo que se ve en la sección verde (mismos
-        // filtros) con lo guardado al autorizar más lo que hoy dice SAP de esa versión (fechas, usuarios, códigos, estado).
+        // ---------- Exportar seguimiento de autorizados del backlog (30/11/2026) ----------
+        // Pedidos de Carlos: «que se puedan exportar los autorizados con toda la info» y «que el Excel me permita hacer seguimiento:
+        // a partir de todos los pendientes, cuántos se van autorizando por planta y si es complejo o no complejo».
+        // Partida = los autorizados del backlog desde «Contar desde» (lista verde) + los pendientes de hoy (sin los autorizados a mano,
+        // que ya están en la lista verde). Así: partida = autorizados + pendientes, y avance = autorizados ÷ partida, por planta y
+        // complejidad. La complejidad de los pendientes se calcula igual (SAP + lo cambiado a mano) pero solo sale en este Excel.
         function exportarAutorizados() {
-            const auts = listaAutorizados().filter((a) => !autCx || a.cx.clase === autCx);
-            if (!auts.length) { Swal.fire({ icon: 'info', title: 'Sin autorizados', text: 'No hay autorizados del backlog con estos filtros.', background: '#0f172a', color: '#e2e8f0' }); return; }
+            if (!modelo || modelo.vacio) { Swal.fire({ icon: 'info', title: 'Sin datos', text: 'Espera a que cargue el backlog.', background: '#0f172a', color: '#e2e8f0' }); return; }
+            const auts = listaAutorizados();
+            const pends = modelo.items.filter((it) => en('planta', it.v.planta) && !manual(it)).map((it) => ({ it, cx: cxInfo({ planta: it.v.planta, codigo: it.v.codigo, sol: it.v.sol, version: it.v.version, obs: it.v.obs, codDef: it.v.codDef, etapa: it.etapa }, [it.k, it.kSol]) }));
             const filasSap = Array.isArray(rmdAutorizadosDetalle) ? rmdAutorizadosDetalle : [], sap = new Map();
             filasSap.forEach((f) => { const pl = StatusRmd.plantaDe(f.planta) || f.planta, c = String(f.codigo || '').trim(), sl = String(f.solicitud || '').trim(), ver = Number(f.version) || 0;
                 if (c) sap.set(`${pl}|R${c}`, f); if (sl) sap.set(`${pl}|S${sl}|${ver}`, f); });
-            const fe = (x) => { const y = x ? (StatusRmd._fechaDe ? StatusRmd._fechaDe(x) : dayjs(x)) : null; return y && y.isValid() ? new Date(Date.UTC(y.year(), y.month(), y.date())) : ''; };
-            const cab = ['Planta', 'Área', 'Descripción', 'Código del máster', 'Versión', 'Código de solicitud', 'Código por defecto', 'Código agrupador', 'Etapa', 'Complejidad (SAP)', 'Clasificación',
-                'Origen', 'Fecha de autorización', 'Cómo se autorizó', 'Autorizado por', 'Estado hoy en SAP', 'Producción Estado', 'Fecha de solicitud', 'Fecha de registro', 'Usuario de registro (SAP)', 'Usuario de autorización (SAP)',
+            const fd = (x) => { const y = x ? (StatusRmd._fechaDe ? StatusRmd._fechaDe(x) : dayjs(x)) : null; return y && y.isValid() ? y : null; };
+            // Fecha local (no UTC): SheetJS convierte con la hora local; con UTC en Lima saldría el día anterior.
+            const fe = (x) => { const y = x && x.isValid ? x : fd(x); return y ? new Date(y.year(), y.month(), y.date()) : ''; };
+            const desde = autDesde ? dayjs(autDesde).format('DD/MM/YYYY') : '';
+            const hoyTxt = fmt(hoy());
+            const AZUL = '1F3864', VERDE = '2F7553', GRIS = 'D9D9D9', CLARO = 'EEF3F8';
+            const estilo = (ws, r, c, s) => { const ref = XLSX.utils.encode_cell({ r, c }); if (!ws[ref]) ws[ref] = { t: 's', v: '' }; ws[ref].s = Object.assign({}, ws[ref].s || {}, s); };
+            const cabecera = (ws, r, n, color) => { for (let c = 0; c < n; c++) estilo(ws, r, c, { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { patternType: 'solid', fgColor: { rgb: color } }, alignment: { vertical: 'center', horizontal: 'center', wrapText: true } }); };
+            const fechas = (ws, filas, r0) => filas.forEach((f, i) => f.forEach((val, j) => { const c = ws[XLSX.utils.encode_cell({ r: r0 + i, c: j })]; if (c && val instanceof Date) c.z = 'dd/mm/yyyy'; }));
+            const PL = [['P1', 'ATE'], ['P2', 'LIMA']].filter(([p]) => en('planta', p));
+            const CL = [['C', 'COMPLEJO'], ['N', 'NO COMPLEJO'], ['S', 'SIN COMPLEJIDAD']];
+            // Inicio del seguimiento = «Contar desde» de la lista verde (o el 1 del mes). Partida inicial = lo que ya estaba pendiente
+            // ese día; solicitud nueva = llegó desde ese día (pendiente: su fecha de solicitud, registro o suspensión, como cuenta el
+            // backlog; autorizado: fecha de registro o solicitud de esa versión en SAP).
+            const inicio = autDesde || hoy().startOf('month').format('YYYY-MM-DD'), inicioTxt = dayjs(inicio).format('DD/MM/YYYY');
+            const iso = (d) => (d && d.isValid && d.isValid() ? d.format('YYYY-MM-DD') : '');
+            const filaSapDe = (a) => (a.cod && sap.get(`${a.p}|R${a.cod}`)) || (a.sol && sap.get(`${a.p}|S${a.sol}|${Number(a.ver) || 0}`)) || {};
+            auts.forEach((a) => { const f = filaSapDe(a); a.llega = iso(fd(f.fechaRegistro) || fd(f.fechaSolicitud)); a.esNueva = !!a.llega && a.llega >= inicio; });
+            pends.forEach((x) => { x.llega = iso(x.it.base); x.esNueva = !!x.llega && x.llega >= inicio; });
+            const nA = (p, c, o) => auts.filter((a) => (!p || a.p === p) && (!c || a.cx.clase === c) && (!o || (o === 'nue') === a.esNueva)).length;
+            const nP = (p, c, o) => pends.filter((x) => (!p || x.it.v.planta === p) && (!c || x.cx.clase === c) && (!o || (o === 'nue') === x.esNueva)).length;
+            const ini = (p, c) => nA(p, c, 'bk') + nP(p, c, 'bk'), nue = (p, c) => nA(p, c, 'nue') + nP(p, c, 'nue');
+
+            const iniT = ini('', ''), nueT = nue('', '');
+            // 1) Hoja del mes con la estructura del «Seguimiento diario Doc. Técnica» de Carlos: una fila por planta y complejidad,
+            // Backlog inicial, Nuevos ingresos del mes, una columna por día (lunes a sábado) con los autorizados de ese día y, al final,
+            // Avance acumulado, Pendiente, % Avance, Promedio diario y Días para cerrar (con fórmulas, como su Excel).
+            const mes0 = hoy().startOf('month'), MES_N = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+            const diasMes = []; for (let d = mes0; d.month() === mes0.month(); d = d.add(1, 'day')) if (d.day() !== 0) diasMes.push(d.format('YYYY-MM-DD'));
+            // Día (lunes a sábado del mes) en que cuenta cada autorizado; un domingo pasa al día siguiente y lo anterior al inicio, al inicio.
+            const diaDeAut = (a) => {
+                let d = a.fa ? dayjs(a.fa).format('YYYY-MM-DD') : '';
+                if (!d) return '';
+                if (d < inicio) d = inicio;
+                if (d < diasMes[0]) d = diasMes[0];
+                if (!diasMes.includes(d)) d = diasMes.find((x) => x >= d) || diasMes[diasMes.length - 1];
+                return d;
+            };
+            const nD = diasMes.length, cIni = 1, cNue = 2, cD0 = 3, cAcum = cD0 + nD, cPend = cAcum + 1, cPct = cAcum + 2, cProm = cAcum + 3, cDias = cAcum + 4, nCols = cDias + 1;
+            const L = (c) => XLSX.utils.encode_col(c), R0 = 4;   // primera fila de datos = fila 5 de Excel
+            const diaIni = L(cD0), diaFin = L(cD0 + nD - 1);
+            const colsSuma = [cIni, cNue, ...diasMes.map((_, k) => cD0 + k)];
+            const aoa = [['Seguimiento de autorizados del backlog – Doc. Técnica'],
+                [`${MES_N[mes0.month()]} ${mes0.year()} · lunes a sábado · RMD autorizados cada día · inicio del seguimiento ${inicioTxt} · corte ${hoyTxt}`],
+                [`Backlog inicial = ${iniT} RMD pendientes al ${inicioTxt}. Nuevos ingresos = ${nueT} solicitudes que llegaron después (el total a autorizar puede seguir subiendo en el mes). Complejidad: C0.5 y C1.0 = NO COMPLEJO; más de C1.0 = COMPLEJO.`],
+                ['Actividad', 'Backlog inicial', 'Nuevos ingresos del mes', ...diasMes.map((d) => new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10))), 'Avance acumulado', 'Pendiente', '% Avance', 'Promedio diario', 'Días para cerrar']];
+            const filas = [];   // { tipo: 'dato' | 'sub' | 'total', vals: [backlog, nuevos, ...días], desde, hasta }
+            const subs = [];
+            PL.forEach(([p, pl]) => {
+                const desdeF = filas.length;
+                CL.forEach(([c, cl]) => {
+                    const lista = auts.filter((a) => a.p === p && a.cx.clase === c);
+                    filas.push({ tipo: 'dato', nom: `RMD ${cl.toLowerCase()} ${p} (${pl})`, vals: [ini(p, c), nue(p, c), ...diasMes.map((d) => lista.filter((a) => diaDeAut(a) === d).length)] });
+                });
+                const hastaF = filas.length - 1;
+                filas.push({ tipo: 'sub', nom: `Subtotal ${p} (${pl})`, desde: desdeF, hasta: hastaF, vals: colsSuma.map((_, k) => filas.slice(desdeF, hastaF + 1).reduce((s0, f) => s0 + f.vals[k], 0)) });
+                subs.push(filas.length - 1);
+            });
+            filas.push({ tipo: 'total', nom: 'TOTAL RMD DEL BACKLOG', vals: colsSuma.map((_, k) => subs.reduce((s0, i) => s0 + filas[i].vals[k], 0)) });
+            filas.forEach((f) => aoa.push([f.nom, ...colsSuma.map(() => null), null, null, null, null, null]));
+            const wsS = XLSX.utils.aoa_to_sheet(aoa);
+            // Promedio diario: autorizados ÷ días (lunes a sábado) desde el inicio del seguimiento hasta hoy.
+            const habiles = Math.max(1, diasMes.filter((d) => d >= inicio && d <= hoy().format('YYYY-MM-DD')).length);
+            const fIni = `DATE(${inicio.slice(0, 4)},${Number(inicio.slice(5, 7))},${Number(inicio.slice(8, 10))})`;
+            const pon = (r, c, v, f, z) => { const cel = { t: typeof v === 'number' ? 'n' : 's', v }; if (f) cel.f = f; if (z) cel.z = z; wsS[XLSX.utils.encode_cell({ r, c })] = cel; };
+            filas.forEach((f, i) => {
+                const r = R0 + i, x = r + 1;
+                colsSuma.forEach((c, k) => {
+                    const v = f.vals[k];
+                    if (f.tipo === 'dato') { if (v || c < cD0) pon(r, c, v); return; }
+                    const fx = f.tipo === 'sub' ? `SUM(${L(c)}${R0 + f.desde + 1}:${L(c)}${R0 + f.hasta + 1})` : subs.map((s0) => `${L(c)}${R0 + s0 + 1}`).join('+');
+                    pon(r, c, v, fx);
+                });
+                const b = f.vals[0], n = f.vals[1], ac = f.vals.slice(2).reduce((s0, v) => s0 + v, 0), pend = Math.max(0, b + n - ac), prom = ac / habiles;
+                pon(r, cAcum, ac, `SUM(${diaIni}${x}:${diaFin}${x})`);
+                pon(r, cPend, pend, `MAX(0,${L(cIni)}${x}+${L(cNue)}${x}-${L(cAcum)}${x})`);
+                pon(r, cPct, b + n ? Math.min(1, ac / (b + n)) : '-', `IF(${L(cIni)}${x}+${L(cNue)}${x}=0,"-",MIN(1,${L(cAcum)}${x}/(${L(cIni)}${x}+${L(cNue)}${x})))`, '0%');
+                pon(r, cProm, prom, `${L(cAcum)}${x}/MAX(1,COUNTIFS($${diaIni}$4:$${diaFin}$4,">="&${fIni},$${diaIni}$4:$${diaFin}$4,"<="&TODAY()))`, '0.0');
+                pon(r, cDias, pend === 0 ? 0 : prom === 0 ? '-' : Math.ceil(pend / prom), `IF(${L(cPend)}${x}=0,0,IF(${L(cProm)}${x}=0,"-",ROUNDUP(${L(cPend)}${x}/${L(cProm)}${x},0)))`);
+            });
+            const COL = { cab: '1F4E78', dato: 'E2EFDA', sub: 'D9E1F2', total: 'BDD7EE' };
+            const linea = { style: 'thin', color: { rgb: 'BFBFBF' } }, borde = { top: linea, bottom: linea, left: linea, right: linea };
+            estilo(wsS, 0, 0, { font: { bold: true, sz: 14, color: { rgb: COL.cab } } });
+            estilo(wsS, 1, 0, { font: { italic: true, color: { rgb: '595959' } } });
+            estilo(wsS, 2, 0, { font: { bold: true, color: { rgb: '7C2D12' } } });
+            for (let c = 0; c < nCols; c++) {
+                estilo(wsS, 3, c, { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { patternType: 'solid', fgColor: { rgb: COL.cab } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: borde });
+                if (c >= cD0 && c < cAcum) wsS[XLSX.utils.encode_cell({ r: 3, c })].z = 'd-mmm';
+            }
+            filas.forEach((f, i) => {
+                for (let c = 0; c < nCols; c++) {
+                    const st = { border: borde, alignment: { horizontal: c === 0 ? 'left' : 'center' } };
+                    if (f.tipo === 'dato') { if (c === 0) st.fill = { patternType: 'solid', fgColor: { rgb: COL.dato } }; }
+                    else Object.assign(st, { font: { bold: true }, fill: { patternType: 'solid', fgColor: { rgb: COL[f.tipo] } } });
+                    estilo(wsS, R0 + i, c, st);
+                }
+            });
+            wsS['!cols'] = [{ wch: 34 }, { wch: 11 }, { wch: 12 }, ...diasMes.map(() => ({ wch: 6.5 })), { wch: 11 }, { wch: 10 }, { wch: 9 }, { wch: 10 }, { wch: 10 }];
+            wsS['!rows'] = [{ hpt: 22 }, {}, {}, { hpt: 32 }];
+            wsS['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: R0 + filas.length - 1, c: nCols - 1 } });
+            const nombreHoja = `${MES_N[mes0.month()].slice(0, 3)} ${mes0.year()}`;
+
+            // 3) Autorizados con todos los datos.
+            const cabA = ['Planta', 'Área', 'Descripción', 'Código del máster', 'Versión', 'Código de solicitud', 'Código por defecto', 'Código agrupador', 'Etapa', 'Complejidad (SAP)', 'Clasificación',
+                'En el seguimiento', 'Origen', 'Fecha de autorización', 'Cómo se autorizó', 'Autorizado por', 'Estado hoy en SAP', 'Producción Estado', 'Fecha de solicitud', 'Fecha de registro', 'Usuario de registro (SAP)', 'Usuario de autorización (SAP)',
                 'Usuario de ingreso', 'Fecha de compromiso', 'Fecha de ingreso', 'Observación (de SAP)', 'Nota', 'Guardado en la lista'];
-            const filas = auts.map((a) => {
+            const filasA = auts.map((a) => {
                 const f = (a.cod && sap.get(`${a.p}|R${a.cod}`)) || (a.sol && sap.get(`${a.p}|S${a.sol}|${Number(a.ver) || 0}`)) || {};
                 return [PLANTA_NOMBRE[a.p] || a.p, a.sec || f.seccion || '', a.d || f.descripcion || '', a.cod || '', a.ver || '', a.sol || f.solicitud || '', f.codigoPorDefecto || '', f.codigoAgrupador || '', a.et || '',
-                    cxTxtXls(a.cx), CX_TXT[a.cx.clase], a.org === 'BACKLOG' ? 'Backlog' : a.org ? 'Solicitud del mes' : '', fe(a.fa), a.como === 'A mano' ? 'Autorizado a mano' : 'Autorizado en SAP', a.q || '',
+                    cxTxtXls(a.cx), CX_TXT[a.cx.clase], a.esNueva ? 'Solicitud nueva' : 'Partida inicial', a.org === 'BACKLOG' ? 'Backlog' : a.org ? 'Solicitud del mes' : '', fe(a.fa), a.como === 'A mano' ? 'Autorizado a mano' : 'Autorizado en SAP', a.q || '',
                     String(f.estado || '').toUpperCase(), String(f.produccionEstado || '').trim(), fe(f.fechaSolicitud), fe(f.fechaRegistro), f.usuarioRegistro || '', f.usuarioAutorizacion || '',
                     a.ui || '', a.c ? fe(a.c + 'T00:00:00') : '', a.fi ? fe(a.fi + 'T00:00:00') : '', a.o || f.observacion || '', a.n || '', fe(a.g)];
             });
-            const ws = XLSX.utils.aoa_to_sheet([cab, ...filas], { cellDates: true });
-            cab.forEach((h, j) => { const c = ws[XLSX.utils.encode_cell({ r: 0, c: j })]; if (c) c.s = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { patternType: 'solid', fgColor: { rgb: '2F7553' } }, alignment: { vertical: 'center', wrapText: true } }; });
-            filas.forEach((r, i) => r.forEach((val, j) => { const c = ws[XLSX.utils.encode_cell({ r: i + 1, c: j })]; if (c && val instanceof Date) c.z = 'dd/mm/yyyy'; }));
-            ws['!cols'] = cab.map((h) => ({ wch: /Descripci|Nota|Observaci/.test(h) ? 42 : Math.max(10, Math.min(22, h.length + 2)) }));
-            ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: filas.length, c: cab.length - 1 } }) };
-            const n = (pl, cl) => auts.filter((a) => (!pl || a.p === pl) && (!cl || a.cx.clase === cl)).length;
-            const fila = (nom, pl) => [nom, n(pl, 'C'), n(pl, 'N'), n(pl, 'S'), n(pl, '')];
-            const res = XLSX.utils.aoa_to_sheet([[`Autorizados del backlog · ${fmt(hoy())}${autDesde ? ` · desde el ${dayjs(autDesde).format('DD/MM/YYYY')}` : ''}`],
-                ['Complejidad: C0.5 y C1.0 = NO COMPLEJO; más de C1.0 = COMPLEJO (o lo elegido a mano).'], [],
-                ['Planta', 'Complejos', 'No complejos', 'Sin complejidad', 'Total'], fila('ATE', 'P1'), fila('LIMA', 'P2'), fila('Total', '')]);
-            res['!cols'] = [{ wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 16 }, { wch: 10 }];
+            // 4) Pendientes de hoy (lo que falta), con su complejidad.
+            const cabP = ['Planta', 'Área', 'Descripción', 'Código del máster', 'Versión', 'Código de solicitud', 'Código por defecto', 'Etapa', 'Complejidad (SAP)', 'Clasificación', 'En el seguimiento', 'Origen', 'Estado hoy en SAP', 'Producción Estado',
+                'Estatus', 'Responsable', 'Días pendiente', 'Usuario de ingreso', 'Fecha de compromiso', 'Fecha de ingreso', 'Observación (de SAP)', 'Nota'];
+            const filasP = ordenarExcel(pends.map((x) => x.it)).map((y) => { const it = y.it, v = it.v, n = notaDe(it) || {}, px = pends.find((x) => x.it === it), cx = px.cx;
+                return [PLANTA_NOMBRE[v.planta], it.seccion || '', v.desc || '', v.codigo || '', v.version || '', v.sol || '', v.codDef || '', it.etapa || '', cxTxtXls(cx), CX_TXT[cx.clase], px.esNueva ? 'Solicitud nueva' : 'Partida inicial', it.nuevo ? 'Solicitud del mes' : 'Backlog',
+                    String(v.estado || '').toUpperCase(), prodEstDe(it), estatusProd(it), respProd(it), it.dias === null ? '' : it.dias, n.ui || '', n.c ? fe(n.c + 'T00:00:00') : '', n.fi ? fe(n.fi + 'T00:00:00') : '', v.obs || '', n.t || '']; });
+            const hojaLista = (cab, filas, color) => {
+                const ws = XLSX.utils.aoa_to_sheet([cab, ...filas], { cellDates: true });
+                cabecera(ws, 0, cab.length, color); fechas(ws, filas, 1);
+                ws['!cols'] = cab.map((h) => ({ wch: /Descripci|Nota|Observaci/.test(h) ? 42 : Math.max(10, Math.min(22, h.length + 2)) }));
+                ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: filas.length, c: cab.length - 1 } }) };
+                ws['!freeze'] = { xSplit: 0, ySplit: 1 };
+                return ws;
+            };
+            const guia = XLSX.utils.aoa_to_sheet([['Cómo leer este Excel'], [],
+                ['Hoja del mes (misma estructura del Seguimiento diario Doc. Técnica): una fila por planta y complejidad, Backlog inicial, Nuevos ingresos del mes, los autorizados de cada día (lunes a sábado) y al final Avance acumulado, Pendiente, % Avance, Promedio diario (autorizados por día desde el inicio del seguimiento) y Días para cerrar (con fórmulas).'],
+                [`Inicio del seguimiento: ${inicioTxt} (el «Contar desde» de la lista verde de la pestaña BACKLOG; si está vacío, el 1 del mes). Para cambiar el inicio, cambia ese «Contar desde».`],
+                [`Partida inicial = RMD que ya estaban pendientes el ${inicioTxt}: los que se autorizaron desde ese día + los que siguen pendientes. Es un número fijo.`],
+                ['Solicitudes nuevas = RMD que llegaron después del inicio (pendientes: fecha de solicitud, registro o suspensión; autorizados: fecha de registro de esa versión en SAP). Hacen crecer el total a autorizar a medida que llegan.'],
+                ['Total a autorizar = Partida inicial + Solicitudes nuevas del mes = Autorizados + Pendientes. Autorizados = la lista verde «Autorizados del backlog» de Status RMD.'],
+                ['Un autorizado de domingo cuenta el lunes siguiente; los autorizados antes del inicio del seguimiento cuentan el día de inicio.'],
+                ['Autorizados: cada RMD autorizado con todos sus datos (lo guardado al autorizar + lo que dice hoy SAP de esa versión).'],
+                ['Pendientes: lo que falta autorizar hoy, con su complejidad, estatus, responsable y nota.'],
+                ['Complejidad: segmento «C…» de la línea de Observaciones de SAP (p. ej. 20261123JQ-1-C3.0-FI1.0-FA1.0-F2). C0.5 y C1.0 = NO COMPLEJO; más de C1.0 = COMPLEJO. Sin dato en la versión se toma la de la versión anterior del mismo producto y etapa; si tampoco hay, SIN COMPLEJIDAD. Lo cambiado a mano en Status RMD manda.'],
+                ['Los autorizados a mano que en SAP siguen pendientes cuentan solo como autorizados (no se repiten en Pendientes).']]);
+            guia['!cols'] = [{ wch: 130 }];
+            estilo(guia, 0, 0, { font: { bold: true, sz: 13, color: { rgb: AZUL } } });
             const wb = XLSX.utils.book_new();
-            XLSX.utils.book_append_sheet(wb, ws, 'Autorizados del backlog');
-            XLSX.utils.book_append_sheet(wb, res, 'Resumen');
-            XLSX.writeFile(wb, `Autorizados_backlog_${dayjs().format('YYYY-MM-DD')}.xlsx`, { cellStyles: true });
+            XLSX.utils.book_append_sheet(wb, wsS, nombreHoja);
+            XLSX.utils.book_append_sheet(wb, hojaLista(cabA, filasA, VERDE), 'Autorizados');
+            XLSX.utils.book_append_sheet(wb, hojaLista(cabP, filasP, AZUL), 'Pendientes');
+            XLSX.utils.book_append_sheet(wb, guia, 'Cómo leer');
+            XLSX.writeFile(wb, `Seguimiento_autorizados_backlog_${dayjs().format('YYYY-MM-DD')}.xlsx`, { cellStyles: true });
         }
 
         // ---------- Importar Excel ----------
