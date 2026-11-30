@@ -16748,9 +16748,9 @@ async function maybeAutoStartTour() {
             // Pendientes al corte
             det('pHoy', `L2 Pendientes al ${dC}`, `Pendientes al ${fCor} (lámina: PENDIENTES ${fCor})`,
                 'Última versión de cada master que hoy está Ingresada, Solicitada o Suspendida (sin las que pasan a INACTIVO). «Origen»: Backlog = ya era pendiente al cierre del mes anterior; Solicitud del mes = entró en el mes.',
-                [['Planta', 7], ['Origen', 16], ['Tipo', 11], ['Código RMD', 13], ['Versión', 8], ['Descripción', 46], ['Etapa', 15], ['Complejidad (SAP)', 12], ['Clasificación', 14], ['Estado SAP hoy', 13], ['Fecha de solicitud', 11], ['Fecha de registro', 11], ['Fecha de suspensión', 11], ['Versión anterior (estado hoy)', 26], ['Explicación', 70]],
+                [['Planta', 7], ['Origen', 16], ['Tipo', 11], ['Código RMD', 13], ['Versión', 8], ['Descripción', 46], ['Etapa', 15], ['Estado SAP hoy', 13], ['Fecha de solicitud', 11], ['Fecha de registro', 11], ['Fecha de suspensión', 11], ['Versión anterior (estado hoy)', 26], ['Explicación', 70]],
                 g.pend.slice().sort((a, b) => a.v.planta.localeCompare(b.v.planta) || (a.cuando === VIG) - (b.cuando === VIG) || oT[a.tipo] - oT[b.tipo] || String(a.v.desc || '').localeCompare(String(b.v.desc || '')))
-                    .map((x) => [PL[x.v.planta], x.cuando === VIG ? 'Solicitud del mes' : 'Backlog', x.tipo, x.v.codigo || (x.v.sol ? `Sol. ${x.v.sol}` : ''), x.v.version, x.v.desc || '', x.v.etapa || '', ...cxJef(x.v), String(x.v.estado || '').toUpperCase(), fx(x.v.fSol), fx(x.v.fReg), fx(x.fS), antTxt(x.ant), x.porque || '']),
+                    .map((x) => [PL[x.v.planta], x.cuando === VIG ? 'Solicitud del mes' : 'Backlog', x.tipo, x.v.codigo || (x.v.sol ? `Sol. ${x.v.sol}` : ''), x.v.version, x.v.desc || '', x.v.etapa || '', String(x.v.estado || '').toUpperCase(), fx(x.v.fSol), fx(x.v.fReg), fx(x.fS), antTxt(x.ant), x.porque || '']),
                 { planta: 'Planta', origen: 'Origen', tipo: 'Tipo' });
             // Autorizados del mes
             det('aMes', `L2 Autorizados en ${mesN}`, `Autorizados del 01/${corte.format('MM')} al ${fCor} (lámina: AUTORIZADOS)`,
@@ -17758,9 +17758,9 @@ async function maybeAutoStartTour() {
                     nota: (typeof r.programa === 'function' ? `«Programa de producción»: ${nProg} versiones pendientes de SAP son de ${nEtProg} etapas del Programa de Producción sin borradores (las láminas 3 y 4 cuentan etapas: programados − autorizados − borradores, incluidas las que aún no tienen versión en SAP).` : 'Sin datos del Programa de Producción: la columna «Programa de producción» va vacía.')
                         + ` «Caracterización»: ${nCar} pendientes son caracterizaciones (${nCarProg} dentro del Programa y ${nCar - nCarProg} fuera).`,
                     claves: { planta: 'Planta', tipo: 'Tipo', cuando: 'Meses anteriores / Mes vigente' },
-                    cols: [['Planta', 7], ['Tipo', 11], ['Fase', 9], ['Complejidad (SAP)', 12], ['Clasificación', 14], ['Meses anteriores / Mes vigente', 16], ['Mes al que pertenece', 10], ['Programa de producción', 14], ['Inicio producción', 11], ['Caracterización', 13], ['Código RMD', 13], ['Versión', 8], ['Descripción', 46], ['Etapa', 15], ['Código de solicitud', 13],
+                    cols: [['Planta', 7], ['Tipo', 11], ['Fase', 9], ['Meses anteriores / Mes vigente', 16], ['Mes al que pertenece', 10], ['Programa de producción', 14], ['Inicio producción', 11], ['Caracterización', 13], ['Código RMD', 13], ['Versión', 8], ['Descripción', 46], ['Etapa', 15], ['Código de solicitud', 13],
                         ['Fecha de solicitud', 11], ['Fecha de registro', 11], ['Versión anterior (estado hoy)', 26], ['Fecha de suspensión (versión anterior, o la propia si es Suspendido)', 14], ['Explicación', 70], ['Observaciones (SAP)', 60]],
-                    filas: pend.map((x) => [NOMBRE_PLANTA_BK[x.v.planta], x.tipo, faseRmdExcel(x.v.obs), ...cxDe(x.v), x.cuando, x.m, progDe(x.v) ? 'PROGRAMA DE PRODUCCIÓN' : '', progDe(x.v) && progDe(x.v).inicio ? fx(progDe(x.v).inicio) : '', carDe(x.v) ? 'CARACTERIZACIÓN' : '', x.v.codigo || '(sin código aún)', x.v.version, x.v.desc || '', x.v.etapa || '', x.v.sol || '', fx(x.v.fSol), fx(x.v.fReg), antTxt(x.ant), fx(x.fS), x.porque, x.v.obs || '']) },
+                    filas: pend.map((x) => [NOMBRE_PLANTA_BK[x.v.planta], x.tipo, faseRmdExcel(x.v.obs), x.cuando, x.m, progDe(x.v) ? 'PROGRAMA DE PRODUCCIÓN' : '', progDe(x.v) && progDe(x.v).inicio ? fx(progDe(x.v).inicio) : '', carDe(x.v) ? 'CARACTERIZACIÓN' : '', x.v.codigo || '(sin código aún)', x.v.version, x.v.desc || '', x.v.etapa || '', x.v.sol || '', fx(x.v.fSol), fx(x.v.fReg), antTxt(x.ant), fx(x.fS), x.porque, x.v.obs || '']) },
                 dec: { nombre: '3 Suspendidos vs INACTIVOS', titulo: `Los ${r.dec.length} suspendidos: ${inact} pasan a INACTIVO y ${mant} se mantienen SUSPENDIDOS (tabla 3)`,
                     nota: notaSusExcel,
                     claves: { planta: 'Planta', decision: 'Decisión del equipo' },
@@ -17861,7 +17861,7 @@ async function maybeAutoStartTour() {
 
         return {
             alEntrar: () => actualizar(), actualizar, recargarPronto, pintarAcumuladoProduccion, descargarPpt, indicadoresDesdeFilas, caracterizacionesDesdeFilas, plantaDe,
-            abrirDetalle, exportarTodo, exportarBacklogMes, descargarGraficoR1, _datosBacklogMes: datosBacklogMes, _cierreJefatura: cierreJefatura, _calcularRuta1: calcularRuta1, _libroBacklogMes: libroBacklogMes, _construirDetalle: construirDetalle,
+            abrirDetalle, exportarTodo, exportarBacklogMes, descargarGraficoR1, _datosBacklogMes: datosBacklogMes, _fechaDe: fechaDe, _cierreJefatura: cierreJefatura, _calcularRuta1: calcularRuta1, _libroBacklogMes: libroBacklogMes, _construirDetalle: construirDetalle,
             setEstatus: (id, valor) => guardarEstatus(id, { e: valor }),
             setResponsable: (id, valor) => guardarEstatus(id, { r: valor }),
             filtrar: (campo, valor) => { vista[campo] = valor; if (ultimo) pintar(); },
@@ -18323,7 +18323,7 @@ async function maybeAutoStartTour() {
         let abierto = '';           // clave del pendiente con la nota abierta
         let recargaTimer = null;
         const grupos = { prog: false, manual: false };   // (ya sin grupos plegables desde el 26/11/2026)
-        const vista = { planta: '', desc: '', usuario: '', cx: '', comp: '', cambio: '', area: '', sap: '', prod: '', etapa: '', resp: '', conNota: '', tipo: '', nuevo: false, arrastre: false, programa: false, sinNota: false, vencidos: false, estado: '', cc: '', q: '', orden: 'excel', mostrar: POR_PAGINA };
+        const vista = { planta: '', desc: '', usuario: '', comp: '', cambio: '', area: '', sap: '', prod: '', etapa: '', resp: '', conNota: '', tipo: '', nuevo: false, arrastre: false, programa: false, sinNota: false, vencidos: false, estado: '', cc: '', q: '', orden: 'excel', mostrar: POR_PAGINA };
         let ccAbierto = true;      // tabla de CC pendientes desplegada
 
         const esc = (t) => String(t === null || t === undefined ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -18341,14 +18341,14 @@ async function maybeAutoStartTour() {
         // Autorizado a mano y SAP sigue igual (mismo estado y versión): ya no es pendiente.
         const manual = (it) => { const n = notaDe(it); return !!(n && n.ok && n.ok.firma === firmaDe(it)); };
         // ---------- Complejidad (pedido de Carlos, 30/11/2026) ----------
-        // En los pendientes y en los autorizados del backlog: complejidad C0.5 y C1.0 = NO COMPLEJO; mayor a C1.0 = COMPLEJO.
+        // Solo en los AUTORIZADOS del backlog (Carlos, 30/11/2026: «solo los autorizados, no a los que aún no»):
+        // complejidad C0.5 y C1.0 = NO COMPLEJO; mayor a C1.0 = COMPLEJO.
         // La complejidad es el segmento «C…» de la línea de Observaciones de SAP con el formato del equipo
         // (AAAAMMDD + iniciales - prioridad - C<complejidad> - FI1.0 - FA1.0 - F<fase>, p. ej. «20261113CJ-1-C2.0-FI1.0-FA1.0-F2R»):
         // la primera línea que tenga ese formato. Si la versión no la tiene (solicitud sin RMD, suspendido antiguo…), se toma la de
         // la versión más reciente de la misma línea (misma planta, código por defecto y etapa) que sí la tenga. Sin ninguna:
         // SIN COMPLEJIDAD. Cualquiera la puede cambiar a mano entre COMPLEJO y NO COMPLEJO; se guarda en val_backlog_complejidad
-        // (clave compartida, objeto) por «P1|R<código>» o «P1|S<solicitud>» → { x: 'C' | 'N', u: quién, f: ISO }, así que sigue igual
-        // cuando el RMD pasa a la sección de autorizados.
+        // (clave compartida, objeto) por «P1|R<código>» o «P1|S<solicitud>» → { x: 'C' | 'N', u: quién, f: ISO }.
         const CLAVE_CX = 'val_backlog_complejidad';
         let cxManual = {};
         const CX_TXT = { C: 'COMPLEJO', N: 'NO COMPLEJO', S: 'SIN COMPLEJIDAD' };
@@ -18400,10 +18400,9 @@ async function maybeAutoStartTour() {
             const auto = cxAuto(datos), manual = cxManualDe(claves);
             return { clase: manual ? manual.x : cxClase(auto.c), auto, manual, claves };
         }
-        const cxDeItem = (it) => { if (!it._cx || it._cxV !== cxVer) { it._cx = cxInfo({ planta: it.v.planta, codigo: it.v.codigo, sol: it.v.sol, version: it.v.version, obs: it.v.obs, codDef: it.v.codDef, etapa: it.etapa }, [it.k, it.kSol]); it._cxV = cxVer; } return it._cx; };
         const clavesAut = (a) => [`${a.p}|${a.cod ? 'R' + a.cod : 'S' + a.sol}`, a.cod && a.sol ? `${a.p}|S${a.sol}` : ''];
         const cxDeAut = (a) => cxInfo({ planta: a.p, codigo: a.cod, sol: a.sol, version: a.ver, obs: a.o, codDef: '', etapa: a.et }, clavesAut(a));
-        let cxVer = 0;   // sube cada vez que cambia lo elegido a mano (invalida lo calculado en cada pendiente)
+        let cxVer = 0;   // sube cada vez que cambia lo elegido a mano
         function cxDetalle(cx) {
             const a = cx.auto;
             const sap = a.c === null ? 'Sin complejidad en las Observaciones de SAP' : `${cxTxt(a.c)} ${a.de ? `(de la ${a.de}, esta versión no la tiene)` : 'en SAP'} → ${CX_TXT[cxClase(a.c)]}`;
@@ -18696,7 +18695,6 @@ async function maybeAutoStartTour() {
             if (!en('desc', descDe(it))) return false;
             if (!en('usuario', String((n && n.ui) || '').trim().toUpperCase() || SIN_DATO)) return false;
             if (!en('comp', compDe(n))) return false;
-            if (!en('cx', cxDeItem(it).clase)) return false;
             if (valoresDe('cambio').length && !valoresDe('cambio').some((x) => cambioCumple(it, x))) return false;
             if (!en('area', it.seccion || SIN_DATO)) return false;
             if (!en('sap', String(it.v.estado || '').toUpperCase())) return false;
@@ -18724,7 +18722,6 @@ async function maybeAutoStartTour() {
                 ${dato(pl('P1'), 'ATE', 'P1')}${dato(pl('P2'), 'LIMA', 'P2')}
                 ${dato(pend.length - nue, 'del backlog', 'arrastre', 'bk')}${dato(nue, 'solicitudes del mes', 'nuevos', 'nuevo')}
                 ${dato(prog, 'en el Programa de producción', 'prog', 'prog')}
-                ${(() => { const c = contarCx(pend, cxDeItem); return `${dato(c.C, 'complejos', 'cxC', 'cx-c')}${dato(c.N, 'no complejos', 'cxN', 'cx-n')}${c.S ? dato(c.S, 'sin complejidad', 'cxS') : ''}`; })()}
                 ${(() => { const env = pend.filter((it) => prodEstInfo(prodEstDe(it)).cls === 'env').length; return env ? dato(env, 'esperan al jefe o gerente de Producción', 'prodEnv') : ''; })()}
                 ${dato(pend.filter((it) => (it.cc || []).some(CcBacklog.esCc)).length, 'esperan un CC o NC con código', 'cc', 'cc')}
                 ${dato(pend.length - conEst, 'sin estatus elegido', 'sinNota')}${venc ? dato(venc, 'compromisos vencidos', 'vencidos', 'venc') : ''}
@@ -18770,7 +18767,6 @@ async function maybeAutoStartTour() {
                     <div class="bkl-meta">${codigo}${v.codDef ? ` · ${esc(v.codDef)}` : ''}</div>
                     <div class="bkl-etiquetas">${it.nuevo ? `<span class="bkl-sticker nuevo" title="Entró en ${esc(nombreMes(modelo.mes))}. ${esc(it.porque || '')}">Solicitud del mes</span>` : `<span class="bkl-sticker bk" title="Pendiente desde ${esc(nombreMes(it.m))}. ${esc(it.porque || '')}">Backlog</span>`}${it.prog ? `<span class="bkl-sticker prog" title="${esc(progTip)}">Programa de producción</span>` : ''}${man ? '<span class="bkl-ok" title="Autorizado a mano en esta página; en SAP sigue pendiente hasta que cambie">Autorizado a mano</span>' : ''}${htmlChipsCc(it)}</div></td>
                 <td class="etapa">${esc(it.etapa || '—')}</td>
-                <td class="cx">${htmlCx(cxDeItem(it), 'data-bkl-cx', it.k)}</td>
                 <td class="est-sap">${cb ? `<button type="button" class="bkl-cambio" data-bkl-visto="${k}" title="Cambió de ${esc(cb.de)} a ${esc(cb.a)} el ${fmt(cb.f)}. Clic: marcar como visto">Antes: ${esc(cb.de)}</button>` : ''}
                     <span class="bkl-tipo ${it.tipo === 'Ingresado' ? 'ing' : it.tipo === 'Solicitado' ? 'sol' : 'sus'}">${esc(String(v.estado || '').toUpperCase())}</span>
                     <div class="bkl-ult">${ult ? `<span title="${ult.traz ? 'Última fecha de la Trazabilidad de SAP' : 'Sin cambios en la Trazabilidad leída: fecha de registro, solicitud o suspensión del maestro de SAP'}">${fmt(ult.f)}${ult.traz ? '' : ' <span class="pie">(maestro)</span>'}</span>` : '—'}${it.dias !== null ? `<div class="pie">${plural(it.dias, 'día', 'días')} pendiente</div>` : ''}</div></td>
@@ -18805,7 +18801,7 @@ async function maybeAutoStartTour() {
             const nP = (p) => lista.filter((a) => a.p === p).length;
             const btnCx = (v, t) => `<button type="button" class="bkl-cxbtn" data-bkl-aut-cx="${v}" aria-pressed="${autCx === v}">${t}</button>`;
             return `<section class="bkl-autsec">
-                <h3>Autorizados del backlog <span class="n">${lista.length}</span><span class="sub">ATE ${nP('P1')} · LIMA ${nP('P2')}</span>${btnCx('', 'Todos')}${btnCx('C', `Complejos ${cxN.C}`)}${btnCx('N', `No complejos ${cxN.N}`)}${cxN.S ? btnCx('S', `Sin complejidad ${cxN.S}`) : ''}<label class="bkl-desde" title="Solo se listan y cuentan los autorizados desde esta fecha">Contar desde <input type="date" class="bkl-comp" data-bkl-aut-desde value="${esc(autDesde)}"></label></h3>
+                <h3>Autorizados del backlog <span class="n">${lista.length}</span><span class="sub">ATE ${nP('P1')} · LIMA ${nP('P2')}</span>${btnCx('', 'Todos')}${btnCx('C', `Complejos ${cxN.C}`)}${btnCx('N', `No complejos ${cxN.N}`)}${cxN.S ? btnCx('S', `Sin complejidad ${cxN.S}`) : ''}<button type="button" class="sts-btn sts-btn-primario" data-bkl-aut-exportar title="Descarga en Excel los autorizados del backlog que se ven (con Contar desde, planta, búsqueda y complejidad), con todos sus datos">Exportar autorizados</button><label class="bkl-desde" title="Solo se listan y cuentan los autorizados desde esta fecha">Contar desde <input type="date" class="bkl-comp" data-bkl-aut-desde value="${esc(autDesde)}"></label></h3>
                 <div class="bkl-tabla-scroll"><table class="bkl-tabla verde">
                     <thead><tr><th>Planta</th><th>Área</th><th>Descripción</th><th>Etapa</th><th>Complejidad</th><th>Estado</th><th>Usuario de ingreso · Fecha de compromiso · Fecha de ingreso</th><th>Estatus</th><th>Autorizado por</th><th>Observación (de SAP)</th><th>Nota</th></tr></thead>
                     <tbody>${vis.length ? '' : `<tr><td colspan="11" class="pie">${autCx ? 'Ningún autorizado con esta complejidad.' : `Ningún autorizado del backlog desde el ${esc(dayjs(autDesde).format('DD/MM/YYYY'))}.`}</td></tr>`}${vis.map((a) => { const o = String(a.o || ''); return `<tr>
@@ -18839,7 +18835,6 @@ async function maybeAutoStartTour() {
                 ${sel('sap', 'Estado', unicos((it) => String(it.v.estado || '').toUpperCase()).filter(Boolean).map(id))}
                 ${sel('prod', 'Producción Estado', unicos((it) => prodEstDe(it) || SIN_DATO).map(id))}
                 ${sel('etapa', 'Etapa', unicos((it) => it.etapa || SIN_DATO).map(id))}
-                ${sel('cx', 'Complejidad', [['C', 'COMPLEJO'], ['N', 'NO COMPLEJO'], ['S', 'SIN COMPLEJIDAD']])}
                 ${sel('estado', 'Estatus', [...ESTATUS_ETAPA_OPCIONES.map(id), [SIN_ESTATUS, 'Sin estatus']])}
                 ${sel('resp', 'Responsable', unicos((it) => respProd(it) || SIN_DATO).map(id))}
                 ${sel('conNota', 'Nota', [['con', 'Con nota'], ['sin', 'Sin nota']])}
@@ -18848,7 +18843,7 @@ async function maybeAutoStartTour() {
         function htmlTabla(vis) {
             const th = (txt, campo, cls) => `<th${cls ? ` class="${cls}"` : ''}${campo ? ` data-filtro="bklF-${campo}"` : ''}>${txt}</th>`;
             return `<div class="bkl-tabla-scroll"><table class="bkl-tabla">
-                <thead><tr>${th('Planta', 'planta')}${th('Área', 'area')}${th('Descripción', 'desc')}${th('Etapa', 'etapa')}${th('Complejidad', 'cx', 'cx')}${th('Estado', 'cambio,bklF-sap', 'est-sap')}${th('Producción Estado', 'prod', 'prod-est')}${th('Usuario de ingreso · Fecha de compromiso · Fecha de ingreso', 'usuario,bklF-comp', 'ingreso')}${th('Estatus', 'estado')}${th('Responsable', 'resp')}${th('Observación (de SAP)')}${th('Nota', 'conNota', 'nota')}</tr></thead>
+                <thead><tr>${th('Planta', 'planta')}${th('Área', 'area')}${th('Descripción', 'desc')}${th('Etapa', 'etapa')}${th('Estado', 'cambio,bklF-sap', 'est-sap')}${th('Producción Estado', 'prod', 'prod-est')}${th('Usuario de ingreso · Fecha de compromiso · Fecha de ingreso', 'usuario,bklF-comp', 'ingreso')}${th('Estatus', 'estado')}${th('Responsable', 'resp')}${th('Observación (de SAP)')}${th('Nota', 'conNota', 'nota')}</tr></thead>
                 <tbody>${vis.map((x, i) => htmlFila(x, i)).join('')}</tbody></table></div>`;
         }
         function htmlNota(it) {
@@ -18993,14 +18988,14 @@ async function maybeAutoStartTour() {
             const orden = vista.orden === 'prio' ? ordenar(filtrados) : ordenarExcel(filtrados), vis = orden.slice(0, vista.mostrar);
             const nPl = (l, p) => l.filter((it) => it.v.planta === p).length, nBk = filtrados.filter((it) => !it.nuevo).length;
             const man = pendTodos.filter(manual).length;
-            const hayFiltro = valoresDe('planta').length || valoresDe('cx').length || valoresDe('desc').length || valoresDe('usuario').length || valoresDe('comp').length || valoresDe('cambio').length || valoresDe('area').length || valoresDe('sap').length || valoresDe('prod').length || valoresDe('etapa').length || valoresDe('resp').length || valoresDe('conNota').length || valoresDe('estado').length || vista.tipo || vista.nuevo || vista.arrastre || vista.programa || vista.sinNota || vista.vencidos || vista.estado || vista.cc || vista.q;
+            const hayFiltro = valoresDe('planta').length || valoresDe('desc').length || valoresDe('usuario').length || valoresDe('comp').length || valoresDe('cambio').length || valoresDe('area').length || valoresDe('sap').length || valoresDe('prod').length || valoresDe('etapa').length || valoresDe('resp').length || valoresDe('conNota').length || valoresDe('estado').length || vista.tipo || vista.nuevo || vista.arrastre || vista.programa || vista.sinNota || vista.vencidos || vista.estado || vista.cc || vista.q;
             const foco = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-bkl-buscar]');
             const sinRmd = modelo.sinRmdProg.P1 + modelo.sinRmdProg.P2;
             cont.innerHTML = `
                 ${htmlSelectsCabecera(pendTodos)}<datalist id="bklUsuarios">${[...new Set([...nombres(), ...pendTodos.map((it) => String((notaDe(it) || {}).ui || '').trim()).filter(Boolean)])].map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
                 ${htmlFranja(pendTodos)}
                 ${htmlFiltros()}
-                <p class="bkl-conteo">${hayFiltro ? `Con estos filtros: ${plural(filtrados.length, 'pendiente', 'pendientes')} (ATE ${nPl(filtrados, 'P1')} · LIMA ${nPl(filtrados, 'P2')} · ${nBk} del backlog + ${filtrados.length - nBk} del mes · ${(() => { const c = contarCx(filtrados, cxDeItem); return `${c.C} complejos · ${c.N} no complejos${c.S ? ` · ${c.S} sin complejidad` : ''}`; })()})` : 'Todos los pendientes'}${man ? ` · ${plural(man, 'autorizado a mano (en SAP sigue pendiente)', 'autorizados a mano (en SAP siguen pendientes)')}` : ''}${hayFiltro ? ` · <button type="button" data-bkl-limpiar>Quitar filtros</button>` : ''} · ${vista.orden === 'prio' ? 'orden: compromisos vencidos, bloqueados, Ingresado, Solicitado, Suspendido, más antiguo' : 'orden: planta, backlog y luego mes, Ingresado, Solicitado, Suspendido, descripción'}</p>
+                <p class="bkl-conteo">${hayFiltro ? `Con estos filtros: ${plural(filtrados.length, 'pendiente', 'pendientes')} (ATE ${nPl(filtrados, 'P1')} · LIMA ${nPl(filtrados, 'P2')} · ${nBk} del backlog + ${filtrados.length - nBk} del mes)` : 'Todos los pendientes'}${man ? ` · ${plural(man, 'autorizado a mano (en SAP sigue pendiente)', 'autorizados a mano (en SAP siguen pendientes)')}` : ''}${hayFiltro ? ` · <button type="button" data-bkl-limpiar>Quitar filtros</button>` : ''} · ${vista.orden === 'prio' ? 'orden: compromisos vencidos, bloqueados, Ingresado, Solicitado, Suspendido, más antiguo' : 'orden: planta, backlog y luego mes, Ingresado, Solicitado, Suspendido, descripción'}</p>
                 ${htmlTabla(vis)}${vis.length ? '' : '<p class="bkl-vacio">Nada con estos filtros.</p>'}
                 ${orden.length > vis.length ? `<div class="bkl-mas"><button type="button" class="sts-btn" data-bkl-mas>Ver ${Math.min(POR_PAGINA, orden.length - vis.length)} más (quedan ${orden.length - vis.length})</button></div>` : ''}
                 ${sinRmd ? `<p class="bkl-leer">${plural(sinRmd, 'etapa del Programa de producción no tiene', 'etapas del Programa de producción no tienen')} RMD en SAP (ver Producción): no están en esta lista.</p>` : ''}
@@ -19123,7 +19118,7 @@ async function maybeAutoStartTour() {
 
         // ---------- Eventos ----------
         let buscarTimer = null;
-        const limpiarFiltros = () => Object.assign(vista, { planta: '', desc: '', usuario: '', cx: '', comp: '', cambio: '', area: '', sap: '', prod: '', etapa: '', resp: '', conNota: '', tipo: '', nuevo: false, arrastre: false, programa: false, sinNota: false, vencidos: false, estado: '', cc: '', q: '', mostrar: POR_PAGINA });
+        const limpiarFiltros = () => Object.assign(vista, { planta: '', desc: '', usuario: '', comp: '', cambio: '', area: '', sap: '', prod: '', etapa: '', resp: '', conNota: '', tipo: '', nuevo: false, arrastre: false, programa: false, sinNota: false, vencidos: false, estado: '', cc: '', q: '', mostrar: POR_PAGINA });
         // Nota única por RMD (26/11/2026): siempre visible en la fila y se guarda sola (al dejar de escribir o al salir del cuadro).
         const notaTimers = new Map();
         const escribiendoNota = () => notaTimers.size > 0 || !!(document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-bkl-nota-auto]'));
@@ -19170,7 +19165,6 @@ async function maybeAutoStartTour() {
                 if (d.bklDato) {
                     const a = d.bklDato; limpiarFiltros();
                     if (a === 'P1' || a === 'P2') vista.planta = a; else if (a === 'arrastre') vista.arrastre = true; else if (a === 'nuevos') vista.nuevo = true;
-                    else if (a === 'cxC' || a === 'cxN' || a === 'cxS') vista.cx = [a.slice(2)];
                     else if (a === 'sinNota') vista.sinNota = true; else if (a === 'vencidos') vista.vencidos = true; else if (a === 'prog') vista.programa = true;
                     else if (a === 'prodEnv') vista.prod = [...new Set(modelo.items.map(prodEstDe).filter((t) => prodEstInfo(t).cls === 'env'))];
                     pintar();
@@ -19181,6 +19175,7 @@ async function maybeAutoStartTour() {
                 if (d.bklMas !== undefined) { vista.mostrar += POR_PAGINA; pintar(); return; }
                 if (d.bklAutMas !== undefined) { autVer += 60; pintar(); return; }
                 if (d.bklAutCx !== undefined) { autCx = d.bklAutCx; autVer = 60; pintar(); return; }
+                if (d.bklAutExportar !== undefined) { exportarAutorizados(); return; }
                 if (d.bklVisto) { marcarCambioVisto(d.bklVisto).then(pintar); }
             });
             cont.addEventListener('change', (ev) => {
@@ -19188,8 +19183,6 @@ async function maybeAutoStartTour() {
                 if (s) { const vals = s.multiple ? Array.from(s.selectedOptions).map((o) => o.value).filter(Boolean) : null; vista[s.dataset.bklSelect] = vals ? (vals.length ? vals : '') : s.value; vista.mostrar = POR_PAGINA; pintar(); return; }
                 const e = ev.target.closest('[data-bkl-estatus]');
                 if (e) { cambiarEstatus(e.dataset.bklEstatus, e.value); return; }
-                const cxs = ev.target.closest('[data-bkl-cx]');
-                if (cxs) { const it = itemDe(cxs.dataset.bklCx); if (it) cambiarCx([it.k, it.kSol], cxs.value); return; }
                 const cxa = ev.target.closest('[data-bkl-cx-aut]');
                 if (cxa) { const a = autAcum[cxa.dataset.bklCxAut]; if (a) cambiarCx(clavesAut(a), cxa.value); return; }
                 const r = ev.target.closest('[data-bkl-resp-sel]');
@@ -19250,9 +19243,9 @@ async function maybeAutoStartTour() {
         // ---------- Excel ----------
         // Excel con la misma estructura de la tabla (26/11/2026). Las columnas en verde (Fecha de compromiso, Estatus,
         // Responsable y Nota) se pueden editar en el Excel y volver a subir con «Importar Excel»; la columna Clave identifica cada RMD.
-        const CAB_XLS = ['Planta', 'Área', 'Descripción', 'Código del máster', 'Versión', 'Etapa', 'Complejidad (SAP)', 'Clasificación', 'Estado', 'Producción Estado', 'Cambio de estado', 'Última fecha de trazabilidad (SAP)',
+        const CAB_XLS = ['Planta', 'Área', 'Descripción', 'Código del máster', 'Versión', 'Etapa', 'Estado', 'Producción Estado', 'Cambio de estado', 'Última fecha de trazabilidad (SAP)',
             'Usuario de ingreso', 'Fecha de compromiso', 'Fecha de ingreso', 'Estatus', 'Responsable', 'Observación (de SAP)', 'Nota', 'Clave (no editar)'];
-        const EDITABLES_XLS = ['Clasificación', 'Usuario de ingreso', 'Fecha de compromiso', 'Fecha de ingreso', 'Estatus', 'Responsable', 'Nota'];
+        const EDITABLES_XLS = ['Usuario de ingreso', 'Fecha de compromiso', 'Fecha de ingreso', 'Estatus', 'Responsable', 'Nota'];
         async function exportar() {
             if (!modelo || modelo.vacio) { Swal.fire({ icon: 'info', title: 'Sin datos', text: 'Abre la pestaña cuando haya RMD de SAP («Enviar a Status RMD»).', background: '#0f172a', color: '#e2e8f0' }); return; }
             const filt = modelo.items.filter((it) => pasaFiltros(it, false));
@@ -19261,8 +19254,7 @@ async function maybeAutoStartTour() {
             const d = (x) => (x && x.isValid && x.isValid() ? new Date(Date.UTC(x.year(), x.month(), x.date())) : '');
             const filas = lista.map((x) => {
                 const it = x.it, v = it.v, n = notaDe(it) || {}, cb = it.cambio;
-                const cx = cxDeItem(it);
-                return [PLANTA_NOMBRE[v.planta], it.seccion || '', v.desc || '', v.codigo || (v.sol ? `Solicitud ${v.sol}` : ''), v.version || '', it.etapa || '', cxTxtXls(cx), CX_TXT[cx.clase], String(v.estado || '').toUpperCase(), prodEstDe(it),
+                return [PLANTA_NOMBRE[v.planta], it.seccion || '', v.desc || '', v.codigo || (v.sol ? `Solicitud ${v.sol}` : ''), v.version || '', it.etapa || '', String(v.estado || '').toUpperCase(), prodEstDe(it),
                     cb ? `${cb.de} → ${cb.a} (${fmt(cb.f)})` : '', it.ult ? d(it.ult.f) : '', n.ui || '', n.c ? d(dayjs(n.c + 'T00:00:00')) : '', n.fi ? d(dayjs(n.fi + 'T00:00:00')) : '',
                     estatusProd(it), respProd(it), v.obs || '', n.t || '', it.k];
             });
@@ -19278,8 +19270,7 @@ async function maybeAutoStartTour() {
             ws['!cols'] = cab.map((h) => ({ wch: /Descripci|Nota|Observaci/.test(h) ? 42 : /Cambio/.test(h) ? 30 : /Clave/.test(h) ? 16 : Math.max(9, Math.min(22, h.length + 2)) }));
             ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: filas.length, c: cab.length - 1 } }) };
             const ayuda = XLSX.utils.aoa_to_sheet([['Cómo editar e importar'], [],
-                ['1. En la hoja Backlog puedes cambiar solo las columnas en verde: Clasificación, Usuario de ingreso, Fecha de compromiso, Fecha de ingreso, Estatus, Responsable y Nota.'],
-                ['   Clasificación: COMPLEJO o NO COMPLEJO (vacía = no cambia). Si no coincide con la complejidad de SAP (C0.5 y C1.0 = NO COMPLEJO; más de C1.0 = COMPLEJO), queda cambiada a mano.'],
+                ['1. En la hoja Backlog puedes cambiar solo las columnas en verde: Usuario de ingreso, Fecha de compromiso, Fecha de ingreso, Estatus, Responsable y Nota.'],
                 [`2. Estatus válidos: ${ESTATUS_ETAPA_OPCIONES.join(', ')} (vacío = sin estatus).`],
                 [`3. Responsable solo se usa con ${ESTATUS_CC}: escribe ASC o PRO. Con los otros estatus el responsable sale solo.`],
                 ['4. Fecha de compromiso y Fecha de ingreso en formato dd/mm/aaaa (vacía = sin fecha).'],
@@ -19288,29 +19279,45 @@ async function maybeAutoStartTour() {
             ayuda['!cols'] = [{ wch: 110 }];
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, 'Backlog');
-            // Autorizados del backlog (sección verde) y resumen de complejidad (30/11/2026).
-            const auts = listaAutorizados().filter((a) => !autCx || a.cx.clase === autCx);
-            const cabA = ['Planta', 'Área', 'Descripción', 'Código del máster', 'Versión', 'Etapa', 'Complejidad (SAP)', 'Clasificación', 'Origen', 'Fecha de autorización', 'Cómo', 'Autorizado por', 'Usuario de ingreso', 'Fecha de compromiso', 'Fecha de ingreso', 'Observación (de SAP)', 'Nota'];
-            const dIso = (x) => { const y = x ? dayjs(x) : null; return y && y.isValid() ? new Date(Date.UTC(y.year(), y.month(), y.date())) : ''; };
-            const filasA = auts.map((a) => [PLANTA_NOMBRE[a.p] || a.p, a.sec || '', a.d || '', a.cod || (a.sol ? `Solicitud ${a.sol}` : ''), a.ver || '', a.et || '', cxTxtXls(a.cx), CX_TXT[a.cx.clase], a.org === 'BACKLOG' ? 'Backlog' : a.org ? 'Solicitud del mes' : '',
-                dIso(a.fa), a.como === 'A mano' ? 'Autorizado a mano' : 'Autorizado en SAP', a.q || '', a.ui || '', a.c ? dIso(a.c + 'T00:00:00') : '', a.fi ? dIso(a.fi + 'T00:00:00') : '', a.o || '', a.n || '']);
-            const wsA = XLSX.utils.aoa_to_sheet([cabA, ...filasA], { cellDates: true });
-            cabA.forEach((h, j) => { const c = wsA[XLSX.utils.encode_cell({ r: 0, c: j })]; if (c) c.s = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { patternType: 'solid', fgColor: { rgb: '2F7553' } }, alignment: { vertical: 'center', wrapText: true } }; });
-            filasA.forEach((f, i) => f.forEach((val, j) => { const c = wsA[XLSX.utils.encode_cell({ r: i + 1, c: j })]; if (c && val instanceof Date) c.z = 'dd/mm/yyyy'; }));
-            wsA['!cols'] = cabA.map((h) => ({ wch: /Descripci|Nota|Observaci/.test(h) ? 42 : Math.max(9, Math.min(22, h.length + 2)) }));
-            wsA['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: filasA.length, c: cabA.length - 1 } }) };
-            XLSX.utils.book_append_sheet(wb, wsA, 'Autorizados del backlog');
-            const cuenta = (xs, pl, cl, fn) => xs.filter((x) => (!pl || x.pl === pl) && fn(x) === cl).length;
-            const pendR = lista.map((x) => ({ pl: x.it.v.planta, c: cxDeItem(x.it).clase })), autR = auts.map((a) => ({ pl: a.p, c: a.cx.clase }));
-            const filaR = (nom, pl) => [nom, cuenta(pendR, pl, 'C', (x) => x.c), cuenta(pendR, pl, 'N', (x) => x.c), cuenta(pendR, pl, 'S', (x) => x.c), pendR.filter((x) => !pl || x.pl === pl).length,
-                cuenta(autR, pl, 'C', (x) => x.c), cuenta(autR, pl, 'N', (x) => x.c), cuenta(autR, pl, 'S', (x) => x.c), autR.filter((x) => !pl || x.pl === pl).length];
-            const wsR = XLSX.utils.aoa_to_sheet([[`Complejidad del backlog · corte ${fmt(modelo.corte)}`], ['C0.5 y C1.0 = NO COMPLEJO; más de C1.0 = COMPLEJO (o lo elegido a mano). Mismos filtros que la pestaña.'], [],
-                ['Planta', 'Pendientes complejos', 'Pendientes no complejos', 'Pendientes sin complejidad', 'Pendientes total', 'Autorizados complejos', 'Autorizados no complejos', 'Autorizados sin complejidad', 'Autorizados total'],
-                filaR('ATE', 'P1'), filaR('LIMA', 'P2'), filaR('Total', '')]);
-            wsR['!cols'] = [{ wch: 10 }, ...Array(8).fill({ wch: 16 })];
-            XLSX.utils.book_append_sheet(wb, wsR, 'Complejidad');
             XLSX.utils.book_append_sheet(wb, ayuda, 'Cómo importar');
             XLSX.writeFile(wb, `Backlog_RMD_${modelo.corte.format('YYYY-MM-DD')}.xlsx`, { cellStyles: true });
+        }
+
+        // ---------- Exportar autorizados del backlog (30/11/2026) ----------
+        // Pedido de Carlos: «que se puedan exportar los autorizados con toda la info». Lo que se ve en la sección verde (mismos
+        // filtros) con lo guardado al autorizar más lo que hoy dice SAP de esa versión (fechas, usuarios, códigos, estado).
+        function exportarAutorizados() {
+            const auts = listaAutorizados().filter((a) => !autCx || a.cx.clase === autCx);
+            if (!auts.length) { Swal.fire({ icon: 'info', title: 'Sin autorizados', text: 'No hay autorizados del backlog con estos filtros.', background: '#0f172a', color: '#e2e8f0' }); return; }
+            const filasSap = Array.isArray(rmdAutorizadosDetalle) ? rmdAutorizadosDetalle : [], sap = new Map();
+            filasSap.forEach((f) => { const pl = StatusRmd.plantaDe(f.planta) || f.planta, c = String(f.codigo || '').trim(), sl = String(f.solicitud || '').trim(), ver = Number(f.version) || 0;
+                if (c) sap.set(`${pl}|R${c}`, f); if (sl) sap.set(`${pl}|S${sl}|${ver}`, f); });
+            const fe = (x) => { const y = x ? (StatusRmd._fechaDe ? StatusRmd._fechaDe(x) : dayjs(x)) : null; return y && y.isValid() ? new Date(Date.UTC(y.year(), y.month(), y.date())) : ''; };
+            const cab = ['Planta', 'Área', 'Descripción', 'Código del máster', 'Versión', 'Código de solicitud', 'Código por defecto', 'Código agrupador', 'Etapa', 'Complejidad (SAP)', 'Clasificación',
+                'Origen', 'Fecha de autorización', 'Cómo se autorizó', 'Autorizado por', 'Estado hoy en SAP', 'Producción Estado', 'Fecha de solicitud', 'Fecha de registro', 'Usuario de registro (SAP)', 'Usuario de autorización (SAP)',
+                'Usuario de ingreso', 'Fecha de compromiso', 'Fecha de ingreso', 'Observación (de SAP)', 'Nota', 'Guardado en la lista'];
+            const filas = auts.map((a) => {
+                const f = (a.cod && sap.get(`${a.p}|R${a.cod}`)) || (a.sol && sap.get(`${a.p}|S${a.sol}|${Number(a.ver) || 0}`)) || {};
+                return [PLANTA_NOMBRE[a.p] || a.p, a.sec || f.seccion || '', a.d || f.descripcion || '', a.cod || '', a.ver || '', a.sol || f.solicitud || '', f.codigoPorDefecto || '', f.codigoAgrupador || '', a.et || '',
+                    cxTxtXls(a.cx), CX_TXT[a.cx.clase], a.org === 'BACKLOG' ? 'Backlog' : a.org ? 'Solicitud del mes' : '', fe(a.fa), a.como === 'A mano' ? 'Autorizado a mano' : 'Autorizado en SAP', a.q || '',
+                    String(f.estado || '').toUpperCase(), String(f.produccionEstado || '').trim(), fe(f.fechaSolicitud), fe(f.fechaRegistro), f.usuarioRegistro || '', f.usuarioAutorizacion || '',
+                    a.ui || '', a.c ? fe(a.c + 'T00:00:00') : '', a.fi ? fe(a.fi + 'T00:00:00') : '', a.o || f.observacion || '', a.n || '', fe(a.g)];
+            });
+            const ws = XLSX.utils.aoa_to_sheet([cab, ...filas], { cellDates: true });
+            cab.forEach((h, j) => { const c = ws[XLSX.utils.encode_cell({ r: 0, c: j })]; if (c) c.s = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { patternType: 'solid', fgColor: { rgb: '2F7553' } }, alignment: { vertical: 'center', wrapText: true } }; });
+            filas.forEach((r, i) => r.forEach((val, j) => { const c = ws[XLSX.utils.encode_cell({ r: i + 1, c: j })]; if (c && val instanceof Date) c.z = 'dd/mm/yyyy'; }));
+            ws['!cols'] = cab.map((h) => ({ wch: /Descripci|Nota|Observaci/.test(h) ? 42 : Math.max(10, Math.min(22, h.length + 2)) }));
+            ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: filas.length, c: cab.length - 1 } }) };
+            const n = (pl, cl) => auts.filter((a) => (!pl || a.p === pl) && (!cl || a.cx.clase === cl)).length;
+            const fila = (nom, pl) => [nom, n(pl, 'C'), n(pl, 'N'), n(pl, 'S'), n(pl, '')];
+            const res = XLSX.utils.aoa_to_sheet([[`Autorizados del backlog · ${fmt(hoy())}${autDesde ? ` · desde el ${dayjs(autDesde).format('DD/MM/YYYY')}` : ''}`],
+                ['Complejidad: C0.5 y C1.0 = NO COMPLEJO; más de C1.0 = COMPLEJO (o lo elegido a mano).'], [],
+                ['Planta', 'Complejos', 'No complejos', 'Sin complejidad', 'Total'], fila('ATE', 'P1'), fila('LIMA', 'P2'), fila('Total', '')]);
+            res['!cols'] = [{ wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 16 }, { wch: 10 }];
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Autorizados del backlog');
+            XLSX.utils.book_append_sheet(wb, res, 'Resumen');
+            XLSX.writeFile(wb, `Autorizados_backlog_${dayjs().format('YYYY-MM-DD')}.xlsx`, { cellStyles: true });
         }
 
         // ---------- Importar Excel ----------
@@ -19339,7 +19346,7 @@ async function maybeAutoStartTour() {
             } catch (err) { Swal.fire({ icon: 'error', title: 'No se pudo leer el Excel', text: err.message, background: '#0f172a', color: '#e2e8f0' }); return; }
             const cab = (filas[0] || []).map(normTxt), col = (n) => cab.indexOf(normTxt(n));
             const cClave = cab.findIndex((h) => h.startsWith('CLAVE')), cPl = col('Planta'), cCod = col('Código del máster');
-            const cCx = col('Clasificación'), cUi = col('Usuario de ingreso'), cFi = col('Fecha de ingreso'), cComp = col('Fecha de compromiso'), cEst = col('Estatus'), cResp = col('Responsable'), cNota = col('Nota');
+            const cUi = col('Usuario de ingreso'), cFi = col('Fecha de ingreso'), cComp = col('Fecha de compromiso'), cEst = col('Estatus'), cResp = col('Responsable'), cNota = col('Nota');
             if (cClave < 0 && (cPl < 0 || cCod < 0)) { Swal.fire({ icon: 'error', title: 'Formato no reconocido', text: 'Usa el Excel que sale de «Exportar Excel» de esta pestaña (con la columna «Clave (no editar)»).', background: '#0f172a', color: '#e2e8f0' }); return; }
             const porClave = new Map(modelo.items.map((it) => [it.k, it]));
             const plantaDeTxt = (t) => { const x = normTxt(t); return x === 'ATE' || x === 'P1' || x === 'PLANTA 1' ? 'P1' : x === 'LIMA' || x === 'P2' || x === 'PLANTA 2' ? 'P2' : ''; };
@@ -19371,11 +19378,6 @@ async function maybeAutoStartTour() {
                     if (f === null) errores.push(`Fila ${fila}: fecha de compromiso «${r[cComp]}» no válida`);
                     else if (f !== (n.c || '')) c.comp = f;
                 }
-                if (cCx >= 0) {
-                    const x = normTxt(r[cCx]), cx = cxDeItem(it), nuevo = x === 'COMPLEJO' ? 'C' : x === 'NO COMPLEJO' ? 'N' : x === '' ? null : undefined;
-                    if (nuevo === undefined) errores.push(`Fila ${fila}: clasificación «${r[cCx]}» no válida (usa COMPLEJO o NO COMPLEJO)`);
-                    else if (nuevo && nuevo !== cx.clase) c.cx = nuevo;
-                }
                 if (cUi >= 0) { const u = String(r[cUi] === null || r[cUi] === undefined ? '' : r[cUi]).trim(); if (u !== String(n.ui || '').trim()) c.ui = u; }
                 if (cFi >= 0) {
                     const f = fechaXls(r[cFi]);
@@ -19383,14 +19385,14 @@ async function maybeAutoStartTour() {
                     else if (f !== (n.fi || '')) c.fi = f;
                 }
                 if (cNota >= 0) { const t = String(r[cNota] === null || r[cNota] === undefined ? '' : r[cNota]).trim(); if (t !== String(n.t || '').trim()) c.nota = t; }
-                if (['est', 'resp', 'comp', 'nota', 'ui', 'fi', 'cx'].some((x) => c[x] !== undefined)) cambios.push(c);
+                if (['est', 'resp', 'comp', 'nota', 'ui', 'fi'].some((x) => c[x] !== undefined)) cambios.push(c);
             });
             const nE = cambios.filter((c) => c.est !== undefined).length, nR = cambios.filter((c) => c.resp !== undefined).length;
-            const nX = cambios.filter((c) => c.cx !== undefined).length, nC = cambios.filter((c) => c.comp !== undefined).length, nN = cambios.filter((c) => c.nota !== undefined).length, nU = cambios.filter((c) => c.ui !== undefined).length, nI = cambios.filter((c) => c.fi !== undefined).length;
+            const nC = cambios.filter((c) => c.comp !== undefined).length, nN = cambios.filter((c) => c.nota !== undefined).length, nU = cambios.filter((c) => c.ui !== undefined).length, nI = cambios.filter((c) => c.fi !== undefined).length;
             const avisos = [noEncontrados.length ? `${plural(noEncontrados.length, 'fila no se encontró', 'filas no se encontraron')} en el backlog de hoy (ya autorizados o ya no pendientes): ${noEncontrados.slice(0, 12).join(', ')}${noEncontrados.length > 12 ? '…' : ''}` : '', ...errores.slice(0, 10), errores.length > 10 ? `y ${errores.length - 10} más` : ''].filter(Boolean);
             if (!cambios.length) { Swal.fire({ icon: 'info', title: 'Sin cambios', html: `El Excel no trae cambios respecto de lo guardado.${avisos.length ? `<br><br><small>${avisos.map(esc).join('<br>')}</small>` : ''}`, background: '#0f172a', color: '#e2e8f0' }); return; }
             const r = await Swal.fire({ title: 'Importar cambios del Excel', icon: 'question', showCancelButton: true, confirmButtonText: 'Guardar cambios', cancelButtonText: 'Cancelar', background: '#0f172a', color: '#e2e8f0',
-                html: `<p>${plural(cambios.length, 'RMD cambia', 'RMD cambian')}: ${[nX ? plural(nX, 'clasificación de complejidad', 'clasificaciones de complejidad') : '', nE ? plural(nE, 'estatus', 'estatus') : '', nR ? plural(nR, 'responsable', 'responsables') : '', nC ? plural(nC, 'fecha de compromiso', 'fechas de compromiso') : '', nN ? plural(nN, 'nota', 'notas') : '', nU ? plural(nU, 'usuario de ingreso', 'usuarios de ingreso') : '', nI ? plural(nI, 'fecha de ingreso', 'fechas de ingreso') : ''].filter(Boolean).join(' · ')}.</p>${avisos.length ? `<p style="margin-top:10px;font-size:12px;opacity:.85">${avisos.map(esc).join('<br>')}</p>` : ''}` });
+                html: `<p>${plural(cambios.length, 'RMD cambia', 'RMD cambian')}: ${[nE ? plural(nE, 'estatus', 'estatus') : '', nR ? plural(nR, 'responsable', 'responsables') : '', nC ? plural(nC, 'fecha de compromiso', 'fechas de compromiso') : '', nN ? plural(nN, 'nota', 'notas') : '', nU ? plural(nU, 'usuario de ingreso', 'usuarios de ingreso') : '', nI ? plural(nI, 'fecha de ingreso', 'fechas de ingreso') : ''].filter(Boolean).join(' · ')}.</p>${avisos.length ? `<p style="margin-top:10px;font-size:12px;opacity:.85">${avisos.map(esc).join('<br>')}</p>` : ''}` });
             if (!r.isConfirmed) return;
             await aplicarImportacion(cambios);
         }
@@ -19424,14 +19426,6 @@ async function maybeAutoStartTour() {
                 nuevas[k] = nueva;
             });
             const oks = [];
-            if (cambios.some((c) => c.cx !== undefined)) {
-                const nuevo = Object.assign({}, cxManual);
-                cambios.forEach((c) => { if (c.cx === undefined) return; [c.it.k, c.it.kSol].filter(Boolean).forEach((k) => delete nuevo[k]);
-                    // Si lo elegido es lo mismo que dice SAP, basta con quitar lo puesto a mano.
-                    if (c.cx !== cxClase(cxDeItem(c.it).auto.c)) nuevo[c.it.k] = { x: c.cx, u: autor, f: ahora }; });
-                cxManual = nuevo; cxVer++;
-                oks.push(await storeSet(CLAVE_CX, cxManual));
-            }
             if (hayEst) { oks.push(await saveEstatusEtapa()); oks.push(await saveResponsablesEtapa()); }
             if (cambios.some((c) => c.comp !== undefined || c.nota !== undefined || c.ui !== undefined || c.fi !== undefined)) { notas = nuevas; oks.push(await storeSet(CLAVE_NOTAS, notas)); }
             pintar();
@@ -19441,7 +19435,7 @@ async function maybeAutoStartTour() {
 
         return {
             alEntrar: () => { visitado = true; return actualizar(); },
-            actualizar, exportar, importar, recargarNotas, recargarPronto,
+            actualizar, exportar, exportarAutorizados, importar, recargarNotas, recargarPronto,
             // Para el Excel «Backlog del mes» de StatusRmd: devuelve (v) => info del Programa de producción o null.
             // Para los Excel de StatusRmd: devuelve (v) => [complejidad de SAP, clasificación] con lo elegido a mano (30/11/2026).
             complejidadParaExcel: async () => { await leerCx(); return (v) => { const cx = cxInfo({ planta: v.planta, codigo: v.codigo, sol: v.sol, version: v.version, obs: v.obs, codDef: v.codDef, etapa: etapaDe(v) }, [claveDe(v), v.codigo && v.sol ? `${v.planta}|S${String(v.sol).trim()}` : '']); return [cxTxtXls(cx), CX_TXT[cx.clase]]; }; },
