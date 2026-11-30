@@ -19391,7 +19391,9 @@ async function maybeAutoStartTour() {
             filas.push({ tipo: 'total', nom: 'TOTAL RMD DEL BACKLOG', vals: colsSuma.map((_, k) => subs.reduce((s0, i) => s0 + filas[i].vals[k], 0)) });
             filas.forEach((f) => aoa.push([f.nom, ...colsSuma.map(() => null), null, null, null, null, null]));
             const wsS = XLSX.utils.aoa_to_sheet(aoa);
-            const habiles = Math.max(1, diasMes.filter((d) => d <= hoy().format('YYYY-MM-DD')).length);
+            // Promedio diario: autorizados ÷ días (lunes a sábado) desde el inicio del seguimiento hasta hoy.
+            const habiles = Math.max(1, diasMes.filter((d) => d >= inicio && d <= hoy().format('YYYY-MM-DD')).length);
+            const fIni = `DATE(${inicio.slice(0, 4)},${Number(inicio.slice(5, 7))},${Number(inicio.slice(8, 10))})`;
             const pon = (r, c, v, f, z) => { const cel = { t: typeof v === 'number' ? 'n' : 's', v }; if (f) cel.f = f; if (z) cel.z = z; wsS[XLSX.utils.encode_cell({ r, c })] = cel; };
             filas.forEach((f, i) => {
                 const r = R0 + i, x = r + 1;
@@ -19405,7 +19407,7 @@ async function maybeAutoStartTour() {
                 pon(r, cAcum, ac, `SUM(${diaIni}${x}:${diaFin}${x})`);
                 pon(r, cPend, pend, `MAX(0,${L(cIni)}${x}+${L(cNue)}${x}-${L(cAcum)}${x})`);
                 pon(r, cPct, b + n ? Math.min(1, ac / (b + n)) : '-', `IF(${L(cIni)}${x}+${L(cNue)}${x}=0,"-",MIN(1,${L(cAcum)}${x}/(${L(cIni)}${x}+${L(cNue)}${x})))`, '0%');
-                pon(r, cProm, prom, `${L(cAcum)}${x}/MAX(1,COUNTIF($${diaIni}$4:$${diaFin}$4,"<="&TODAY()))`, '0.0');
+                pon(r, cProm, prom, `${L(cAcum)}${x}/MAX(1,COUNTIFS($${diaIni}$4:$${diaFin}$4,">="&${fIni},$${diaIni}$4:$${diaFin}$4,"<="&TODAY()))`, '0.0');
                 pon(r, cDias, pend === 0 ? 0 : prom === 0 ? '-' : Math.ceil(pend / prom), `IF(${L(cPend)}${x}=0,0,IF(${L(cProm)}${x}=0,"-",ROUNDUP(${L(cPend)}${x}/${L(cProm)}${x},0)))`);
             });
             const COL = { cab: '1F4E78', dato: 'E2EFDA', sub: 'D9E1F2', total: 'BDD7EE' };
@@ -19456,7 +19458,7 @@ async function maybeAutoStartTour() {
                 return ws;
             };
             const guia = XLSX.utils.aoa_to_sheet([['Cómo leer este Excel'], [],
-                ['Hoja del mes (misma estructura del Seguimiento diario Doc. Técnica): una fila por planta y complejidad, Backlog inicial, Nuevos ingresos del mes, los autorizados de cada día (lunes a sábado) y al final Avance acumulado, Pendiente, % Avance, Promedio diario y Días para cerrar (con fórmulas).'],
+                ['Hoja del mes (misma estructura del Seguimiento diario Doc. Técnica): una fila por planta y complejidad, Backlog inicial, Nuevos ingresos del mes, los autorizados de cada día (lunes a sábado) y al final Avance acumulado, Pendiente, % Avance, Promedio diario (autorizados por día desde el inicio del seguimiento) y Días para cerrar (con fórmulas).'],
                 [`Inicio del seguimiento: ${inicioTxt} (el «Contar desde» de la lista verde de la pestaña BACKLOG; si está vacío, el 1 del mes). Para cambiar el inicio, cambia ese «Contar desde».`],
                 [`Partida inicial = RMD que ya estaban pendientes el ${inicioTxt}: los que se autorizaron desde ese día + los que siguen pendientes. Es un número fijo.`],
                 ['Solicitudes nuevas = RMD que llegaron después del inicio (pendientes: fecha de solicitud, registro o suspensión; autorizados: fecha de registro de esa versión en SAP). Hacen crecer el total a autorizar a medida que llegan.'],
