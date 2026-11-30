@@ -20185,5 +20185,105 @@ async function maybeAutoStartTour() {
         return { abrir, recibirDesdeSap, recargar: () => { datos = null; }, CLAVE, INICIAL, calcular, armarPpt, corteDefecto, _mezclar: mezclar, _datos: () => datos, _loteDe: loteDe };
     })();
     </script>
+    <!-- Ir a Autorizados (30/11/2026, pedido de Carlos: «facilitarme el ir hasta los autorizados para no desplazarme hasta el
+         final»). En Producción, Forecast y Caracterización los autorizados van al final de la tabla (agrupados por mes y día) y
+         en BACKLOG la sección verde «Autorizados del backlog» va debajo de todos los pendientes. Un botón fijo abajo a la
+         derecha lleva a ellos y, ya ahí, «Volver a pendientes» regresa al inicio de la pestaña. Solo texto, sin iconos. -->
+    <style>
+        .ir-aut-btn { position:fixed; right:18px; bottom:18px; z-index:150; display:none; align-items:baseline; gap:6px; padding:9px 14px; border-radius:10px; font:inherit; font-size:13px; font-weight:700; cursor:pointer; color:#fff; background:rgb(var(--ok-rgb, 16 185 129)); border:1px solid rgb(var(--ok-rgb, 16 185 129) / .9); box-shadow:0 6px 18px rgb(0 0 0 / .28); }
+        .ir-aut-btn.visible { display:inline-flex; }
+        .ir-aut-btn:hover { filter:brightness(1.08); }
+        .ir-aut-btn:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+        .ir-aut-btn .n { font-size:12px; font-weight:600; opacity:.9; }
+        .ir-aut-btn.arriba { background:var(--field-bg, #1e293b); color:var(--field-text, #e2e8f0); border-color:var(--field-border, #334155); }
+        @media print { .ir-aut-btn { display:none !important; } }
+    </style>
+    <button type="button" class="ir-aut-btn" id="irAutBtn" aria-live="polite"></button>
+    <script>
+    (function () {
+        const btn = document.getElementById('irAutBtn');
+        if (!btn) return;
+        const DESTINO = {
+            'tab-produccion': 'tr.fila-mes-aut, tr.fila-grupo-aut',
+            'tab-forecast': 'tr.fila-mes-aut, tr.fila-grupo-aut',
+            'tab-caract': 'tr.fila-mes-aut, tr.fila-grupo-aut',
+            'tab-backlog': '.bkl-autsec'
+        };
+        let modo = '', destino = null, pestana = null, caja = null, pendiente = false;
+        const visibleEnPagina = (el) => !!(el && el.getClientRects().length);
+        // La tabla de Producción, Forecast y Caracterización se desplaza dentro de su propio recuadro (#tablaPendientesWrapper…):
+        // hay que mover ese recuadro, no solo la página.
+        function cajaDe(el) {
+            for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) {
+                if (/(auto|scroll)/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 4) return e;
+            }
+            return null;
+        }
+        const altoCabecera = (el) => { const t = el.closest('table'), th = t && t.querySelector('thead'); return th ? th.offsetHeight : 0; };
+        function cuantos(tab, el) {
+            if (tab.id === 'tab-backlog') { const n = el.querySelector('h3 .n'); return n ? n.textContent.trim() : ''; }
+            const n = tab.querySelectorAll('tr.fila-de-grupo-aut').length;
+            return n ? String(n) : '';
+        }
+        function actualizar() {
+            pendiente = false;
+            pestana = document.querySelector('.tab-content.active');
+            const sel = pestana && DESTINO[pestana.id];
+            destino = sel ? Array.from(pestana.querySelectorAll(sel)).find(visibleEnPagina) || null : null;
+            caja = destino ? cajaDe(destino) : null;
+            let nuevo = '';
+            if (destino) {
+                const top = destino.getBoundingClientRect().top;
+                const r = caja ? caja.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+                const abajo = Math.min(r.bottom, window.innerHeight);
+                if (top > abajo - 40) nuevo = 'bajar';
+                else if (top < Math.max(r.top, 0) - 40) nuevo = 'subir';
+            }
+            if (nuevo === 'bajar') {
+                const n = cuantos(pestana, destino);
+                const html = `Ir a Autorizados${n ? `<span class="n">(${n})</span>` : ''}`;
+                if (btn.innerHTML !== html) btn.innerHTML = html;
+                btn.title = 'Bajar a los autorizados sin desplazarte por todos los pendientes';
+            } else if (nuevo === 'subir' && modo !== 'subir') {
+                btn.textContent = 'Volver a pendientes';
+                btn.title = 'Subir al inicio de esta pestaña';
+            }
+            if (nuevo !== modo) {
+                modo = nuevo;
+                btn.classList.toggle('visible', !!modo);
+                btn.classList.toggle('arriba', modo === 'subir');
+            }
+        }
+        const pedir = () => { if (!pendiente) { pendiente = true; requestAnimationFrame(actualizar); } };
+        const MARGEN = 90;
+        function verCaja() {
+            // El recuadro de la tabla debe quedar a la vista en la página.
+            const r = caja.getBoundingClientRect();
+            if (r.top < 0 || r.top > window.innerHeight * 0.5) window.scrollTo({ top: Math.max(0, r.top + window.scrollY - MARGEN), behavior: 'smooth' });
+        }
+        btn.addEventListener('click', () => {
+            actualizar();
+            if (modo === 'bajar' && destino) {
+                if (caja) {
+                    const y = destino.getBoundingClientRect().top - caja.getBoundingClientRect().top + caja.scrollTop - altoCabecera(destino);
+                    caja.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+                    verCaja();
+                } else {
+                    window.scrollTo({ top: Math.max(0, destino.getBoundingClientRect().top + window.scrollY - MARGEN), behavior: 'smooth' });
+                }
+            } else if (modo === 'subir' && pestana) {
+                if (caja) { caja.scrollTo({ top: 0, behavior: 'smooth' }); verCaja(); }
+                else window.scrollTo({ top: Math.max(0, pestana.getBoundingClientRect().top + window.scrollY - MARGEN), behavior: 'smooth' });
+            }
+            setTimeout(pedir, 700);
+        });
+        window.addEventListener('scroll', pedir, { passive: true, capture: true });
+        window.addEventListener('resize', pedir, { passive: true });
+        document.addEventListener('click', () => setTimeout(pedir, 60), true);
+        // Las tablas se repintan solas (carga de SAP, filtros, sincronización): se revisa cada segundo, es barato.
+        setInterval(pedir, 1000);
+        pedir();
+    })();
+    </script>
 </body>
 </html>
