@@ -19285,7 +19285,7 @@ async function maybeAutoStartTour() {
             const filt = modelo.items.filter((it) => pasaFiltros(it, false));
             const lista = vista.orden === 'prio' ? ordenar(filt) : ordenarExcel(filt);
             const cab = CAB_XLS;
-            const d = (x) => (x && x.isValid && x.isValid() ? new Date(Date.UTC(x.year(), x.month(), x.date())) : '');
+            const d = (x) => (x && x.isValid && x.isValid() ? new Date(x.year(), x.month(), x.date()) : '');   // local: con UTC salía el día anterior
             const filas = lista.map((x) => {
                 const it = x.it, v = it.v, n = notaDe(it) || {}, cb = it.cambio;
                 return [PLANTA_NOMBRE[v.planta], it.seccion || '', v.desc || '', v.codigo || (v.sol ? `Solicitud ${v.sol}` : ''), v.version || '', it.etapa || '', String(v.estado || '').toUpperCase(), prodEstDe(it),
@@ -19331,7 +19331,8 @@ async function maybeAutoStartTour() {
             filasSap.forEach((f) => { const pl = StatusRmd.plantaDe(f.planta) || f.planta, c = String(f.codigo || '').trim(), sl = String(f.solicitud || '').trim(), ver = Number(f.version) || 0;
                 if (c) sap.set(`${pl}|R${c}`, f); if (sl) sap.set(`${pl}|S${sl}|${ver}`, f); });
             const fd = (x) => { const y = x ? (StatusRmd._fechaDe ? StatusRmd._fechaDe(x) : dayjs(x)) : null; return y && y.isValid() ? y : null; };
-            const fe = (x) => { const y = x && x.isValid ? x : fd(x); return y ? new Date(Date.UTC(y.year(), y.month(), y.date())) : ''; };
+            // Fecha local (no UTC): SheetJS convierte con la hora local; con UTC en Lima saldría el día anterior.
+            const fe = (x) => { const y = x && x.isValid ? x : fd(x); return y ? new Date(y.year(), y.month(), y.date()) : ''; };
             const desde = autDesde ? dayjs(autDesde).format('DD/MM/YYYY') : '';
             const hoyTxt = fmt(hoy());
             const AZUL = '1F3864', VERDE = '2F7553', GRIS = 'D9D9D9', CLARO = 'EEF3F8';
@@ -19389,7 +19390,7 @@ async function maybeAutoStartTour() {
             const cabDia = ['Fecha', '+ Solicitudes nuevas del día', 'Total a autorizar (acumulado)', ...colsDia.map((x) => x[2]), 'Autorizados del día', 'Autorizados acumulados', 'Pendientes', 'Avance %'];
             const dias = [...new Set([...porDia.keys(), ...llegaDia.keys()])].sort();
             let acum = 0, total = iniT;
-            const fechaCel = (d) => (d === 'sin fecha' ? 'sin fecha' : new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10))));
+            const fechaCel = (d) => (d === 'sin fecha' ? 'sin fecha' : new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)));
             const filasDia = [[`Partida inicial (al ${inicioTxt})`, '', iniT, ...colsDia.map(() => ''), '', 0, iniT, 0],
                 ...dias.map((d) => { const l = porDia.get(d) || [], nu = llegaDia.get(d) || 0; acum += l.length; total += nu;
                     return [fechaCel(d), nu || '', total, ...colsDia.map(([p, c]) => l.filter((a) => a.p === p && a.cx.clase === c).length || ''), l.length || '', acum, total - acum, total ? acum / total : 0]; })];
