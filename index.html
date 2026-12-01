@@ -19370,137 +19370,85 @@ async function maybeAutoStartTour() {
             // Pendientes de hoy (los autorizados a mano ya están en Autorizados).
             const pends = modelo.items.filter((it) => en('planta', it.v.planta) && !manual(it)).map((it) => ({ it, cuenta: it.nuevo ? CUENTA_MES : CUENTA_BK, ingreso: it.nuevo ? enMes(iso(it.base)) : mesIni }));
 
-            // ---- Hoja del mes ----
+            // ---- Hoja del mes (Carlos, 30/11/2026: más sencilla, que se entienda a primera vista, sin resúmenes) ----
+            // Una sola tabla. Por planta tres filas: «Del backlog» (partida fija), «Solicitudes del mes» (sube cuando llegan) y el
+            // total de la planta. Cada fila: partida, autorizados de cada día, total autorizado, pendiente y % de avance; al final,
+            // de lo autorizado, cuántos son complejos y no complejos. Todo con fórmulas sobre las hojas Autorizados y Pendientes.
             const dias = []; for (let d = mes0; d.month() === mes0.month(); d = d.add(1, 'day')) dias.push(d.format('YYYY-MM-DD'));
-            const nD = dias.length, cBk = 0, cNue = 1, cAct = 2, cD0 = 3, cAcum = cD0 + nD, cPend = cAcum + 1, cPct = cAcum + 2, cProm = cAcum + 3, cDias = cAcum + 4, cMeta = cAcum + 5, nCols = cMeta + 1;
-            const L = (c) => XLSX.utils.encode_col(c), R0 = 5;   // fila 6 de Excel = primera fila de datos (fila 5 = encabezados)
-            const dIni = L(cD0), dFin = L(cD0 + nD - 1), FH = 5;   // FH = fila de Excel con las fechas
-            const fMesIni = `DATE(${mes0.year()},${mes0.month() + 1},1)`, fMesFin = `DATE(${mesFin.year()},${mesFin.month() + 1},${mesFin.date()})`;
-            const habiles = (a, b) => { let n = 0; for (let d = dayjs(a); d.format('YYYY-MM-DD') <= b; d = d.add(1, 'day')) if (d.day() !== 0) n++; return n; };
-            const habTrans = Math.max(1, habiles(mesIni, hoyIso < mesFinIso ? hoyIso : mesFinIso)), habResta = Math.max(1, habiles(hoyIso, mesFinIso));
-            const fHabTrans = `MAX(1,NETWORKDAYS.INTL(${fMesIni},MIN(TODAY(),${fMesFin}),11))`, fHabResta = `MAX(1,NETWORKDAYS.INTL(MAX(TODAY(),${fMesIni}),${fMesFin},11))`;
+            const nD = dias.length, L = (c) => XLSX.utils.encode_col(c);
             const q = (t) => `"${t}"`;
             const cAut = (pl, extra) => `COUNTIFS(Autorizados!$A:$A,${q(pl)}${extra})`, cPen = (pl, extra) => `COUNTIFS(Pendientes!$A:$A,${q(pl)}${extra})`;
-
-            // Cada fila: tipo, nombre, valores por día (números) y fórmula de cada día; las columnas finales según el tipo.
-            const filas = [];
-            const bloque = (pl, nomPl, as, ps) => {
-                const pon = (o) => { filas.push(o); return filas.length - 1; };
-                const porDia = (lista, campo) => dias.map((d) => lista.filter((x) => x[campo] === d).length);
-                const autBk = as.filter((a) => a.cuenta === CUENTA_BK), autMes = as.filter((a) => a.cuenta === CUENTA_MES);
-                const llegan = [...autMes, ...ps.filter((x) => x.cuenta === CUENTA_MES)];
-                const bkIni = autBk.length + ps.filter((x) => x.cuenta === CUENTA_BK).length;
-                const pls = pl ? [pl] : PL.map(([, n]) => n);
-                const suma = (fn) => pls.map(fn).join('+');
-                const iBk = pon({ tipo: 'bk', nom: 'Autorizados del backlog', bk: bkIni, fBk: suma((p) => `${cPen(p, `,Pendientes!$B:$B,${q(CUENTA_BK)}`)}+${cAut(p, `,Autorizados!$B:$B,${q(CUENTA_BK)}`)}`),
-                    vals: porDia(autBk, 'dia'), fDia: (d) => suma((p) => cAut(p, `,Autorizados!$B:$B,${q(CUENTA_BK)},Autorizados!$C:$C,${d}$${FH}`)) });
-                const iLl = pon({ tipo: 'llegan', nom: 'Ingresan solicitudes del mes', vals: porDia(llegan, 'ingreso'),
-                    fDia: (d) => suma((p) => `${cPen(p, `,Pendientes!$B:$B,${q(CUENTA_MES)},Pendientes!$C:$C,${d}$${FH}`)}+${cAut(p, `,Autorizados!$B:$B,${q(CUENTA_MES)},Autorizados!$E:$E,${d}$${FH}`)}`) });
-                const iMes = pon({ tipo: 'mes', nom: 'Autorizados de solicitudes del mes', iLl, vals: porDia(autMes, 'dia'),
-                    fDia: (d) => suma((p) => cAut(p, `,Autorizados!$B:$B,${q(CUENTA_MES)},Autorizados!$C:$C,${d}$${FH}`)) });
-                const iTot = pon({ tipo: 'tot', nom: `TOTAL ${nomPl}`, iBk, iMes, vals: dias.map((_, k) => filas[iBk].vals[k] + filas[iMes].vals[k]) });
-                pon({ tipo: 'saldo', nom: 'Pendiente al cierre del día', iTot, iLl });
-                CL.forEach(([c, cl]) => {
-                    const l = as.filter((a) => a.cx.clase === c);
-                    if (c === 'S' && !l.length) return;
-                    pon({ tipo: 'cx', nom: `   Autorizados ${c === 'S' ? 'sin clasificar' : cl.toLowerCase() + 's'}`, iTot, vals: porDia(l, 'dia'),
-                        fDia: (d) => suma((p) => cAut(p, `,Autorizados!$D:$D,${q(c === 'S' ? CX_TXT.S : cl)},Autorizados!$C:$C,${d}$${FH}`)) });
-                });
-            };
-            PL.forEach(([p, pl]) => bloque(pl, `P${p.slice(1)} (${pl})`, auts.filter((a) => a.p === p), pends.filter((x) => x.it.v.planta === p)));
-            if (PL.length > 1) bloque('', 'DOC. TÉCNICA (ATE + LIMA)', auts, pends);
-
-            const tot = (pl) => {   // resumen en números para el texto de arriba
-                const as = auts.filter((a) => !pl || a.p === pl), ps = pends.filter((x) => !pl || x.it.v.planta === pl);
-                return { bk: as.filter((a) => a.cuenta === CUENTA_BK).length + ps.filter((x) => x.cuenta === CUENTA_BK).length,
-                    mes: as.filter((a) => a.cuenta === CUENTA_MES).length + ps.filter((x) => x.cuenta === CUENTA_MES).length, aut: as.length, pend: ps.length };
-            };
-            const T = tot('');
-            const aoa = [[`Seguimiento del backlog – Doc. Técnica · ${MES_N[mes0.month()]} ${mes0.year()}`],
-                [`Corte ${hoyTxt} · un día por columna (domingo en gris) · lo autorizado del backlog y lo autorizado de las solicitudes del mes van por separado`],
-                [`Backlog inicial = ${T.bk} RMD (pendientes al cierre de ${mesAntTxt}, fijo en el mes). Solicitudes del mes = ${T.mes} hasta hoy (sube a medida que llegan). Autorizados en el mes = ${T.aut}. Pendiente hoy = ${T.pend}.`],
-                ['Lo que quede pendiente al cierre del mes entra como backlog del mes siguiente. La complejidad solo se muestra en lo autorizado (C0.5 y C1.0 = NO COMPLEJO; más de C1.0 = COMPLEJO).'],
-                ['Backlog inicial', 'Solicitudes del mes', 'Actividad', ...dias.map(feIso), 'Avance acumulado', 'Pendiente', '% Avance', 'Promedio diario', 'Días hábiles para cerrar', 'Necesario por día para cerrar el mes']];
-            filas.forEach(() => aoa.push(new Array(nCols).fill(null)));
-            const ws = XLSX.utils.aoa_to_sheet(aoa, { cellDates: true });
-            const celda = (r, c, v, f, z) => { const o = { t: typeof v === 'number' ? 'n' : 's', v: v === null || v === undefined ? '' : v }; if (f) o.f = f; if (z) o.z = z; ws[XLSX.utils.encode_cell({ r, c })] = o; };
-            const sumaFila = (f) => (f.vals || []).reduce((s0, v) => s0 + v, 0);
-            const finales = (r, x, base, avance, colBase) => {   // Pendiente, %, promedio, días para cerrar y meta diaria de una fila
-                const pend = Math.max(0, base - avance), prom = avance / habTrans;
-                celda(r, cPend, pend, `MAX(0,${colBase}-${L(cAcum)}${x})`);
-                celda(r, cPct, base ? Math.min(1, avance / base) : '-', `IF(${colBase}=0,"-",MIN(1,${L(cAcum)}${x}/(${colBase})))`, '0%');
-                celda(r, cProm, prom, `${L(cAcum)}${x}/${fHabTrans}`, '0.0');
-                celda(r, cDias, pend === 0 ? 0 : prom === 0 ? '-' : Math.ceil(pend / prom), `IF(${L(cPend)}${x}=0,0,IF(${L(cProm)}${x}=0,"-",ROUNDUP(${L(cPend)}${x}/${L(cProm)}${x},0)))`);
-                celda(r, cMeta, pend / habResta, `${L(cPend)}${x}/${fHabResta}`, '0.0');
-            };
-            filas.forEach((f, i) => {
-                const r = R0 + i, x = r + 1, X = (j) => R0 + j + 1;
-                celda(r, cAct, f.nom);
-                if (f.fDia) dias.forEach((d, k) => celda(r, cD0 + k, f.vals[k], f.fDia(L(cD0 + k))));
-                const ac = sumaFila(f);
-                if (f.tipo === 'bk') {
-                    celda(r, cBk, f.bk, f.fBk);
-                    celda(r, cAcum, ac, `SUM(${dIni}${x}:${dFin}${x})`);
-                    finales(r, x, f.bk, ac, `${L(cBk)}${x}`);
-                } else if (f.tipo === 'llegan') {
-                    celda(r, cAcum, ac, `SUM(${dIni}${x}:${dFin}${x})`);
-                } else if (f.tipo === 'mes') {
-                    const n = sumaFila(filas[f.iLl]);
-                    celda(r, cNue, n, `SUM(${dIni}${X(f.iLl)}:${dFin}${X(f.iLl)})`);
-                    celda(r, cAcum, ac, `SUM(${dIni}${x}:${dFin}${x})`);
-                    finales(r, x, n, ac, `${L(cNue)}${x}`);
-                } else if (f.tipo === 'tot') {
-                    const b = filas[f.iBk].bk, n = sumaFila(filas[filas[f.iMes].iLl]);
-                    celda(r, cBk, b, `${L(cBk)}${X(f.iBk)}`);
-                    celda(r, cNue, n, `${L(cNue)}${X(f.iMes)}`);
-                    dias.forEach((_, k) => celda(r, cD0 + k, f.vals[k], `${L(cD0 + k)}${X(f.iBk)}+${L(cD0 + k)}${X(f.iMes)}`));
-                    celda(r, cAcum, ac, `SUM(${dIni}${x}:${dFin}${x})`);
-                    finales(r, x, b + n, ac, `${L(cBk)}${x}+${L(cNue)}${x}`);
-                } else if (f.tipo === 'saldo') {
-                    // Saldo de cada día: backlog inicial + lo que llegó hasta ese día − lo autorizado hasta ese día (vacío en días futuros).
-                    const t = filas[f.iTot], ll = filas[f.iLl], b = filas[t.iBk].bk;
-                    let acL = 0, acA = 0;
+            const hayS = auts.some((a) => a.cx.clase === 'S');
+            const bloques = PL.map(([p, pl]) => ({ nom: pl, pls: [pl], as: auts.filter((a) => a.p === p), ps: pends.filter((x) => x.it.v.planta === p) }));
+            if (PL.length > 1) bloques.push({ nom: 'TOTAL', pls: PL.map(([, n]) => n), as: auts, ps: pends, total: true });
+            const suma = (b, fn) => b.pls.map(fn).join('+');
+            const cPl = 0, cQue = 1, cPart = 2, cD0 = 3, cAutT = cD0 + nD, cPend = cAutT + 1, cPct = cAutT + 2, cCxC = cAutT + 3, cCxN = cAutT + 4, cCxS = hayS ? cAutT + 5 : -1;
+            const nCols = (hayS ? cCxS : cCxN) + 1, rCab = 2, r0 = 3, FH = rCab + 1;   // FH = fila de Excel con las fechas
+            const ws = XLSX.utils.aoa_to_sheet([[`Seguimiento del backlog – Doc. Técnica · ${MES_N[mes0.month()]} ${mes0.year()}`],
+                [`Corte ${hoyTxt}. Del backlog = pendientes al cierre de ${mesAntTxt} (fijo). Solicitudes del mes = las que llegan en el mes (sube). Lo pendiente al cierre pasa como backlog del mes siguiente.`]]);
+            const celda = (r, c, v, f, z) => { const o = { t: typeof v === 'number' ? 'n' : v instanceof Date ? 'd' : 's', v: v === null || v === undefined ? '' : v }; if (f) o.f = f; if (z) o.z = z; ws[XLSX.utils.encode_cell({ r, c })] = o; };
+            const cab = ['Planta', 'Qué se cuenta', 'Partida', ...dias.map(feIso), 'Autorizados', 'Pendiente', '% Avance', 'Complejos', 'No complejos', ...(hayS ? ['Sin clasificar'] : [])];
+            cab.forEach((h, c) => celda(rCab, c, h, null, c >= cD0 && c < cAutT ? 'd-mmm' : null));
+            const tipos = [];
+            bloques.forEach((b, i) => {
+                const rb = r0 + i * 3, X = (j) => rb + j + 1;
+                const porDia = (lista) => dias.map((d) => lista.filter((y) => y.dia === d).length);
+                const autBk = b.as.filter((a) => a.cuenta === CUENTA_BK), autMes = b.as.filter((a) => a.cuenta === CUENTA_MES);
+                const partBk = autBk.length + b.ps.filter((y) => y.cuenta === CUENTA_BK).length, partMes = autMes.length + b.ps.filter((y) => y.cuenta === CUENTA_MES).length;
+                const filasB = [
+                    { nom: 'Del backlog', cta: CUENTA_BK, part: partBk, as: autBk },
+                    { nom: 'Solicitudes del mes', cta: CUENTA_MES, part: partMes, as: autMes },
+                    { nom: 'Total', part: partBk + partMes, as: b.as, tot: true },
+                ];
+                filasB.forEach((f, j) => {
+                    const r = rb + j, x = r + 1, vals = porDia(f.as), ac = f.as.length, pend = Math.max(0, f.part - ac);
+                    if (j === 0) celda(r, cPl, b.total ? 'TOTAL (ATE + LIMA)' : b.nom);
+                    celda(r, cQue, f.nom);
+                    const fPart = f.tot ? `${L(cPart)}${X(0)}+${L(cPart)}${X(1)}` : suma(b, (p) => `${cPen(p, `,Pendientes!$B:$B,${q(f.cta)}`)}+${cAut(p, `,Autorizados!$B:$B,${q(f.cta)}`)}`);
+                    celda(r, cPart, f.part, fPart);
                     dias.forEach((d, k) => {
-                        acL += ll.vals[k]; acA += t.vals[k];
+                        if (d > hoyIso) return;
                         const c = L(cD0 + k);
-                        celda(r, cD0 + k, d > hoyIso ? '' : b + acL - acA, `IF(${c}$${FH}>TODAY(),"",$${L(cBk)}${X(f.iTot)}+SUM($${dIni}${X(f.iLl)}:${c}${X(f.iLl)})-SUM($${dIni}${X(f.iTot)}:${c}${X(f.iTot)}))`);
+                        celda(r, cD0 + k, vals[k], f.tot ? `${c}${X(0)}+${c}${X(1)}` : suma(b, (p) => cAut(p, `,Autorizados!$B:$B,${q(f.cta)},Autorizados!$C:$C,${c}$${FH}`)));
                     });
-                } else if (f.tipo === 'cx') {
-                    const acT = sumaFila(filas[f.iTot]);
-                    celda(r, cAcum, ac, `SUM(${dIni}${x}:${dFin}${x})`);
-                    celda(r, cPct, acT ? ac / acT : '-', `IF(${L(cAcum)}${X(f.iTot)}=0,"-",${L(cAcum)}${x}/${L(cAcum)}${X(f.iTot)})`, '0%');
-                }
+                    celda(r, cAutT, ac, `SUM(${L(cD0)}${x}:${L(cD0 + nD - 1)}${x})`);
+                    celda(r, cPend, pend, `MAX(0,${L(cPart)}${x}-${L(cAutT)}${x})`);
+                    celda(r, cPct, f.part ? Math.min(1, ac / f.part) : '-', `IF(${L(cPart)}${x}=0,"-",MIN(1,${L(cAutT)}${x}/${L(cPart)}${x}))`, '0%');
+                    const cxF = (clase) => (f.tot ? `${L(clase === 'C' ? cCxC : clase === 'N' ? cCxN : cCxS)}${X(0)}+${L(clase === 'C' ? cCxC : clase === 'N' ? cCxN : cCxS)}${X(1)}`
+                        : suma(b, (p) => cAut(p, `,Autorizados!$B:$B,${q(f.cta)},Autorizados!$D:$D,${q(CX_TXT[clase])}`)));
+                    celda(r, cCxC, f.as.filter((a) => a.cx.clase === 'C').length, cxF('C'));
+                    celda(r, cCxN, f.as.filter((a) => a.cx.clase === 'N').length, cxF('N'));
+                    if (hayS) celda(r, cCxS, f.as.filter((a) => a.cx.clase === 'S').length, cxF('S'));
+                    tipos[r] = f.tot ? (b.total ? 'gran' : 'tot') : f.cta === CUENTA_BK ? 'bk' : 'mes';
+                });
             });
-            // Formato
-            const COL = { cab: '1F4E78', tot: 'BDD7EE', bk: 'FFF2CC', mes: 'FCE4D6', llegan: 'F2F2F2', saldo: 'DDEBF7', cx: 'E2EFDA', dom: 'D9D9D9' };
-            const linea = { style: 'thin', color: { rgb: 'BFBFBF' } }, borde = { top: linea, bottom: linea, left: linea, right: linea };
-            estilo(ws, 0, 0, { font: { bold: true, sz: 14, color: { rgb: COL.cab } } });
-            estilo(ws, 1, 0, { font: { italic: true, color: { rgb: '595959' } } });
-            estilo(ws, 2, 0, { font: { bold: true, color: { rgb: '7C2D12' } } });
-            estilo(ws, 3, 0, { font: { italic: true, color: { rgb: '595959' } } });
+            // ---- Formato ----
+            const AZ = '1F4E78', linea = { style: 'thin', color: { rgb: 'BFBFBF' } }, borde = { top: linea, bottom: linea, left: linea, right: linea };
+            const relleno = (rgb) => ({ patternType: 'solid', fgColor: { rgb } });
             const esDom = (k) => dayjs(dias[k]).day() === 0;
-            for (let c = 0; c < nCols; c++) {
-                estilo(ws, FH - 1, c, { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { patternType: 'solid', fgColor: { rgb: c >= cD0 && c < cAcum && esDom(c - cD0) ? '7F7F7F' : COL.cab } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: borde });
-                if (c >= cD0 && c < cAcum) ws[XLSX.utils.encode_cell({ r: FH - 1, c })].z = 'd-mmm';
-            }
-            filas.forEach((f, i) => {
+            estilo(ws, 0, 0, { font: { bold: true, sz: 15, color: { rgb: AZ } } });
+            estilo(ws, 1, 0, { font: { italic: true, color: { rgb: '595959' } } });
+            for (let c = 0; c < nCols; c++) estilo(ws, rCab, c, { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: relleno(c >= cD0 && c < cAutT && esDom(c - cD0) ? '7F7F7F' : c >= cCxC ? '375623' : AZ), alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: borde });
+            const COLF = { bk: 'FFF2CC', mes: 'FCE4D6', tot: 'DDEBF7', gran: 'BDD7EE' };
+            for (let r = r0; r < r0 + bloques.length * 3; r++) {
+                const t = tipos[r], ini = (r - r0) % 3 === 0;
                 for (let c = 0; c < nCols; c++) {
-                    const st = { border: borde, alignment: { horizontal: c === cAct ? 'left' : 'center' } };
-                    const dia = c >= cD0 && c < cAcum, dom = dia && esDom(c - cD0);
-                    if (f.tipo === 'tot') Object.assign(st, { font: { bold: true }, fill: { patternType: 'solid', fgColor: { rgb: COL.tot } } });
-                    else if (f.tipo === 'cx') { st.font = { italic: true, color: { rgb: '375623' } }; if (c === cAct) st.fill = { patternType: 'solid', fgColor: { rgb: COL.cx } }; }
-                    else if (f.tipo === 'llegan') st.font = { italic: true, color: { rgb: '7F6000' } };
-                    else if (f.tipo === 'saldo') { st.font = { bold: true, color: { rgb: '1F4E78' } }; if (c === cAct) st.fill = { patternType: 'solid', fgColor: { rgb: COL.saldo } }; }
-                    if ((f.tipo === 'bk' || f.tipo === 'mes') && (c === cAct || c === cBk || c === cNue)) st.fill = { patternType: 'solid', fgColor: { rgb: COL[f.tipo] } };
-                    if ((f.tipo === 'bk' && c === cBk) || (f.tipo === 'mes' && c === cNue)) st.font = { bold: true };
-                    if (dom && f.tipo !== 'tot') st.fill = { patternType: 'solid', fgColor: { rgb: 'F2F2F2' } };
-                    if (f.tipo === 'tot' && i + 1 < filas.length) st.border = Object.assign({}, borde, { top: { style: 'medium', color: { rgb: '1F4E78' } } });
-                    estilo(ws, R0 + i, c, st);
+                    const st = { border: borde, alignment: { horizontal: c <= cQue ? 'left' : 'center', vertical: 'center' }, font: {} };
+                    if (ini) st.border = Object.assign({}, borde, { top: { style: 'medium', color: { rgb: AZ } } });
+                    if (c === cPl) st.font.bold = true;
+                    if (c === cQue || c === cPart) st.fill = relleno(COLF[t]);
+                    else if (c >= cD0 && c < cAutT && esDom(c - cD0)) st.fill = relleno('F2F2F2');
+                    if (t === 'tot' || t === 'gran') { st.font.bold = true; st.fill = relleno(COLF[t]); }
+                    if (c === cAutT || c === cPart) st.font.bold = true;
+                    if (c === cPend) st.font = Object.assign({}, st.font, { bold: true, color: { rgb: '9C0006' } });
+                    if (c >= cCxC) st.font = Object.assign({}, st.font, { color: { rgb: '375623' } });
+                    estilo(ws, r, c, st);
                 }
-            });
-            ws['!cols'] = [{ wch: 10 }, { wch: 11 }, { wch: 34 }, ...dias.map(() => ({ wch: 6 })), { wch: 10 }, { wch: 10 }, { wch: 9 }, { wch: 9 }, { wch: 10 }, { wch: 12 }];
-            ws['!rows'] = [{ hpt: 22 }, {}, {}, {}, { hpt: 40 }];
-            ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: R0 + filas.length - 1, c: nCols - 1 } });
+            }
+            ws['!cols'] = cab.map((_, c) => ({ wch: c === cPl ? 18 : c === cQue ? 20 : c >= cD0 && c < cAutT ? 6 : 11 }));
+            ws['!rows'] = [{ hpt: 24 }, {}, { hpt: 30 }];
+            ws['!merges'] = bloques.map((_, i) => ({ s: { r: r0 + i * 3, c: cPl }, e: { r: r0 + i * 3 + 2, c: cPl } }));
+            ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: r0 + bloques.length * 3 - 1, c: nCols - 1 } });
             ws['!freeze'] = { xSplit: cD0, ySplit: FH };
             const nombreHoja = `${MES_N[mes0.month()].slice(0, 3)} ${mes0.year()}`;
 
@@ -19528,15 +19476,12 @@ async function maybeAutoStartTour() {
                 return w;
             };
             const guia = XLSX.utils.aoa_to_sheet([['Cómo leer este Excel'], [],
-                [`Hoja «${nombreHoja}»: un bloque por planta y uno de Doc. Técnica (ATE + LIMA). Un día por columna; el domingo va en gris.`],
-                [`Backlog inicial = RMD que venían de meses anteriores: pendientes al cierre de ${mesAntTxt}. Es fijo en el mes (los que ya se autorizaron siguen contando en la partida).`],
-                ['Solicitudes del mes = RMD que llegaron en el mes (misma regla «NUEVO» de la pestaña BACKLOG). Suben a medida que llegan: la fila «Ingresan solicitudes del mes» muestra cuántas entraron cada día.'],
-                ['«Autorizados del backlog» y «Autorizados de solicitudes del mes» van por separado, como en la página Status RMD; cada uno baja su propio pendiente. El TOTAL de la planta suma los dos.'],
-                ['«Pendiente al cierre del día» = backlog inicial + solicitudes que llegaron hasta ese día − autorizados hasta ese día. Lo que quede pendiente el último día entra como backlog del mes siguiente.'],
-                ['Promedio diario = autorizados ÷ días hábiles (lunes a sábado) del mes hasta hoy. Días hábiles para cerrar = pendiente ÷ promedio. Necesario por día = pendiente ÷ días hábiles que quedan del mes (desde hoy).'],
-                ['Complejidad (solo de lo autorizado): segmento «C…» de la línea de Observaciones de SAP (p. ej. 20261123JQ-1-C3.0-FI1.0-FA1.0-F2). C0.5 y C1.0 = NO COMPLEJO; más de C1.0 = COMPLEJO. Lo cambiado a mano en Status RMD manda. En esas filas «% Avance» es la parte del avance de la planta.'],
-                ['La hoja del mes cuenta con fórmulas (CONTAR.SI.CONJUNTO) sobre las hojas Autorizados y Pendientes: si agregas, quitas o corriges una fila (planta, cuenta, fecha o clasificación), el seguimiento se recalcula solo. No muevas las primeras columnas de esas hojas.'],
-                ['Autorizados: cada RMD autorizado en el mes con todos sus datos. Pendientes: lo que falta autorizar hoy, con estatus, responsable y nota. Los autorizados a mano que en SAP siguen pendientes cuentan solo como autorizados.']]);
+                [`Hoja «${nombreHoja}»: una sola tabla. Por planta tres filas: Del backlog, Solicitudes del mes y Total. Un día por columna (domingo en gris).`],
+                [`Del backlog: partida = pendientes al cierre de ${mesAntTxt}; es fija en el mes. Solicitudes del mes: partida = las que llegaron en el mes (misma regla «NUEVO» de la pestaña BACKLOG); sube a medida que llegan.`],
+                ['Cada día muestra cuántos se autorizaron. Pendiente = Partida − Autorizados. Lo pendiente al cierre del mes pasa como backlog del mes siguiente.'],
+                ['Complejos / No complejos: solo de lo autorizado (C0.5 y C1.0 = NO COMPLEJO; más de C1.0 = COMPLEJO). Lo cambiado a mano en Status RMD manda.'],
+                ['La tabla cuenta con fórmulas sobre las hojas Autorizados y Pendientes: si agregas, quitas o corriges una fila, se recalcula sola. No muevas las primeras columnas de esas hojas.'],
+                ['Autorizados: cada RMD autorizado en el mes con todos sus datos. Pendientes: lo que falta autorizar hoy, con estatus, responsable y nota.']]);
             guia['!cols'] = [{ wch: 130 }];
             estilo(guia, 0, 0, { font: { bold: true, sz: 13, color: { rgb: AZUL } } });
             const wb = XLSX.utils.book_new();
