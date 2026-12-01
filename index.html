@@ -18704,6 +18704,20 @@ async function maybeAutoStartTour() {
                         prev || {}, { fa: iso(v.fAut), como: 'SAP', q: q ? q.corto : '' });
                     nuevos++;
                 });
+                // Autorizados del mes anterior que falten en lo guardado (01/12/2026: faltaban 3 de ATE del 30/11; otra pestaña
+                // abierta con la lista vieja los había pisado al guardar). Se recuperan de SAP con la misma regla del mes anterior.
+                try {
+                    const corteAnt = corte.startOf('month').subtract(1, 'day');
+                    const bkAnt = StatusRmd._datosBacklogMes ? await Promise.resolve(StatusRmd._datosBacklogMes(filas, traz, corteAnt, rmdPrecisoDatos)) : null;
+                    ((bkAnt && bkAnt.aut) || []).forEach((a) => {
+                        const v = a.v, k = `${v.planta}|${claveDe(v).split('|')[1]}|${v.version}`;
+                        if (autAcum[k] || !v.fAut || !v.fAut.isValid || !v.fAut.isValid()) return;
+                        const q = (typeof autorizadorDeRmd === 'function' && autorizadorDeRmd(v.codigo, v.sol)) || null;
+                        autAcum[k] = Object.assign(base(v, { sec: secc.get(`${v.planta}|R${String(v.codigo || '').trim()}|${v.version}`), org: a.cuenta === 'Backlog' ? 'BACKLOG' : 'SOLICITUD DEL MES' }),
+                            { fa: iso(v.fAut), como: 'SAP', q: q ? q.corto : '' });
+                        nuevos++;
+                    });
+                } catch (err) { /* sin el mes anterior queda lo guardado */ }
                 items.filter(manual).forEach((it) => {
                     const v = it.v, k = `${v.planta}|${claveDe(v).split('|')[1]}|${v.version}`;
                     if (autAcum[k]) return;
@@ -18711,7 +18725,7 @@ async function maybeAutoStartTour() {
                     autAcum[k] = Object.assign(base(v, { sec: it.seccion, org: it.nuevo ? 'SOLICITUD DEL MES' : 'BACKLOG' }), { fa: ok.f || new Date().toISOString(), como: 'A mano', q: ok.u || '' });
                     nuevos++;
                 });
-                if (nuevos) await storeSet(CLAVE_AUT, autAcum);
+                if (nuevos) await guardarAutAcum();
                 // Autorizado en SAP: la nota y el compromiso quedan en la sección verde y se vacían en la lista, así cuando el RMD
                 // vuelve al backlog (versión nueva, suspensión…) llega como pendiente nuevo, sin la nota anterior. Solo se borra lo
                 // anotado antes de la autorización.
@@ -18852,6 +18866,16 @@ async function maybeAutoStartTour() {
         let autVer = 60;
         let autCx = '';   // filtro de complejidad de los autorizados ('' = todos, 'C', 'N', 'S')
         // Autorizados del backlog que se listan (planta, «Contar desde» y búsqueda); el filtro de complejidad va aparte.
+        // Guardar la lista verde sin pisar lo que otra pestaña o PC guardó mientras tanto: se lee lo guardado, se une con lo de esta
+        // página y solo se quita lo que se pidió quitar (antes se guardaba la copia en memoria y una pestaña vieja borraba autorizados).
+        async function guardarAutAcum(quitar) {
+            let g = null;
+            try { g = await storeGet(CLAVE_AUT); } catch (err) { g = null; }
+            const unido = Object.assign({}, g && typeof g === 'object' && !Array.isArray(g) ? g : {}, autAcum);
+            (quitar || []).forEach((k) => { delete unido[k]; });
+            autAcum = unido;
+            await storeSet(CLAVE_AUT, autAcum);
+        }
         function listaAutorizados() {
             return Object.entries(autAcum).map(([k, a]) => ({ k, ...a }))
                 .filter((a) => en('planta', a.p) && (!autDesde || (a.fa && dayjs(a.fa).format('YYYY-MM-DD') >= autDesde)) && (!vista.q || [a.d, a.cod, a.sol, a.et, a.sec, a.o, a.n].join(' ').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().includes(vista.q.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase())))
@@ -19154,7 +19178,7 @@ async function maybeAutoStartTour() {
             notas = Object.assign({}, notas, { [it.k]: sinOk });
             await escribir(it, {}, 'Se deshizo la autorización a mano', autor);
             const ka = `${it.v.planta}|${it.k.split('|')[1]}|${it.v.version}`;
-            if (autAcum[ka] && autAcum[ka].como === 'A mano') { autAcum = Object.assign({}, autAcum); delete autAcum[ka]; await storeSet(CLAVE_AUT, autAcum); }
+            if (autAcum[ka] && autAcum[ka].como === 'A mano') { autAcum = Object.assign({}, autAcum); delete autAcum[ka]; await guardarAutAcum([ka]); }
             pintar();
         }
         async function borrar(k) {
