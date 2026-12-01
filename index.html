@@ -13765,7 +13765,7 @@ async function maybeAutoStartTour() {
         // Ruta 1: las etapas pendientes del programa de la planta, contadas como en Producción (una vez cada etapa, aunque
         // la compartan varios productos), repartidas por su Estatus. Autorizado = los autorizados del mes del cuadro (lo que
         // se autorizó en el mes), y el total (pendientes + autorizados del mes) es el universo con que se trabaja el mes.
-        function ruta1DePlanta(guardado, pl, acumulado) {
+        function ruta1DePlanta(guardado, pl, acumulado, per) {
             const c = contadorVacio();
             const data = guardado && Array.isArray(guardado.data) ? guardado.data : [];
             c.productos = 0; c.autEtapas = 0;
@@ -13806,7 +13806,10 @@ async function maybeAutoStartTour() {
             // Autorizados de la Ruta 1 (pedido de Carlos, 16/11/2026): las etapas de los productos programados autorizadas en el
             // mes en curso, como los grupos por día de la tabla de Producción. Del backlog si el RMD que la autorizó tiene su
             // ingreso real (o registro) en un mes anterior al de la autorización, o si se autorizó a mano; si no, del mes.
-            const iniMes = dayjs().startOf('month'), finHoy = dayjs().endOf('day');
+            // Mes del status elegido arriba (Carlos, 01/12/2026: con «Hasta» 30/11 el PPT para jefatura salía con 0 autorizados en la
+            // Ruta 1 porque se contaba siempre el mes de hoy): el mes de «Hasta», del 1 hasta ese día (sin pasar de hoy).
+            const hastaPer = per && per.hasta && dayjs(per.hasta).isValid() ? dayjs(per.hasta) : dayjs();
+            const iniMes = hastaPer.startOf('month'), finHoy = (hastaPer.isAfter(dayjs(), 'day') ? dayjs() : hastaPer).endOf('day');
             c.autBk = 0; c.autMes = 0; c.autFuera = 0; c.autReab = 0;
             // Autorizados que volvieron a quedar pendientes (pedido de Carlos, 29/11/2026: «se iban a ir acumulando»): una etapa
             // autorizada en SAP en el mes sigue contando como autorizada del mes aunque después se haya suspendido (p. ej. por un
@@ -13884,14 +13887,14 @@ async function maybeAutoStartTour() {
             c.autProd = c.autBk + c.autMes;
             return c;
         }
-        async function calcularRuta1() {
+        async function calcularRuta1(per) {
             if (!rmdPreciso || !rmdPreciso.totalEntradas) return { error: 'Faltan los RMD de SAP: usa «Enviar a Status RMD» en el portal o carga el Exportado RMD en Producción.' };
             await asegurarMotorArboles();
             const sinAcu = (e) => { console.warn('Ruta 1: sin el programa acumulado', e); return null; };
             const [d1, d2, a1, a2, h1, h2] = await Promise.all([storeGet('prod_data_planta1'), storeGet('prod_data_planta2'),
                 storeGet('prod_archivo_original_planta1'), storeGet('prod_archivo_original_planta2'),
                 leerAcumuladoPrograma('planta1').catch(sinAcu), leerAcumuladoPrograma('planta2').catch(sinAcu)]);
-            const r = { P1: ruta1DePlanta(d1, 'P1', h1), P2: ruta1DePlanta(d2, 'P2', h2), sinArbol: motorArboles.estado !== 'listo' };
+            const r = { P1: ruta1DePlanta(d1, 'P1', h1, per), P2: ruta1DePlanta(d2, 'P2', h2, per), sinArbol: motorArboles.estado !== 'listo' };
             // Horizonte del Programa de Producción: 2 semanas desde la semana en que se cargó (lunes de esa semana + 13 días).
             [['P1', a1], ['P2', a2]].forEach(([pl, a]) => {
                 const f = a && a.fechaCarga ? dayjs(a.fechaCarga) : null;
@@ -14357,7 +14360,7 @@ async function maybeAutoStartTour() {
         // ---------- Cálculo completo ----------
         async function calcular(perForzado) {
             const per = perForzado || periodo();
-            const [indicadores, r1, car, est, acu, traz, horas, fotos, est2, lst] = await Promise.all([storeGet('val_rmd_indicadores_mes'), calcularRuta1(), storeGet('val_rmd_caracterizaciones'),
+            const [indicadores, r1, car, est, acu, traz, horas, fotos, est2, lst] = await Promise.all([storeGet('val_rmd_indicadores_mes'), calcularRuta1(per), storeGet('val_rmd_caracterizaciones'),
                 storeGet('val_estatus_caracterizacion'), calcularAcumulado(), storeGet('val_rmd_trazabilidad'), storeGet(CLAVE_HORAS), storeGet(CLAVE_FOTOS), storeGet(CLAVE_ESTIMADO),
                 storeGet(CLAVE_LISTADO_EXCEL).catch(() => null)]);
             if (fotos && fotos.v === 1 && fotos.dias) fotosGuardadas = fotos;
