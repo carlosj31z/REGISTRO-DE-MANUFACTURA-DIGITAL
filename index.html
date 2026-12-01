@@ -19243,6 +19243,7 @@ async function maybeAutoStartTour() {
                 if (d.bklVisto) { marcarCambioVisto(d.bklVisto).then(pintar); }
             });
             cont.addEventListener('change', (ev) => {
+                if (ev.target.matches && ev.target.matches('[data-bkl-seg-mes]')) { segMes = ev.target.value || ''; pintar(); return; }
                 const s = ev.target.closest('[data-bkl-select]');
                 if (s) { const vals = s.multiple ? Array.from(s.selectedOptions).map((o) => o.value).filter(Boolean) : null; vista[s.dataset.bklSelect] = vals ? (vals.length ? vals : '') : s.value; vista.mostrar = POR_PAGINA; pintar(); return; }
                 const e = ev.target.closest('[data-bkl-estatus]');
@@ -19361,9 +19362,14 @@ async function maybeAutoStartTour() {
         const SEG_META_MES = 180, SEG_META_DIA = 8;
         const SEG_FERIADOS = ['01-01', '05-01', '06-07', '06-29', '07-23', '07-28', '07-29', '08-06', '08-30', '10-08', '11-01', '12-08', '12-09', '12-25'];
         const SEG_MES_N = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+        // Mes del cuadro: '' = mes en curso; 'YYYY-MM' = un mes cerrado (Carlos, 01/12/2026: al pasar a diciembre los autorizados del
+        // 30/11 ya no se veían; con el selector se puede volver a ver el mes anterior completo).
+        let segMes = '';
+        function mesesSeguimiento() { const h = hoy().startOf('month'); return [h.format('YYYY-MM'), h.subtract(1, 'month').format('YYYY-MM')]; }
         function baseSeguimiento() {
-            const mes0 = hoy().startOf('month'), mesFin = mes0.endOf('month'), mesIni = mes0.format('YYYY-MM-DD'), mesFinIso = mesFin.format('YYYY-MM-DD');
-            const hoyIso = hoy().format('YYYY-MM-DD');
+            const mesAct = hoy().format('YYYY-MM'), mesSel = segMes && segMes < mesAct ? segMes : mesAct, cerrado = mesSel < mesAct;
+            const mes0 = dayjs(`${mesSel}-01`), mesFin = mes0.endOf('month'), mesIni = mes0.format('YYYY-MM-DD'), mesFinIso = mesFin.format('YYYY-MM-DD');
+            const hoyIso = cerrado ? mesFinIso : hoy().format('YYYY-MM-DD');   // mes cerrado: corte = último día del mes
             const filasSap = Array.isArray(rmdAutorizadosDetalle) ? rmdAutorizadosDetalle : [], sap = new Map();
             filasSap.forEach((f) => { const pl = StatusRmd.plantaDe(f.planta) || f.planta, c = String(f.codigo || '').trim(), sl = String(f.solicitud || '').trim(), ver = Number(f.version) || 0;
                 if (c) sap.set(`${pl}|R${c}`, f); if (sl) sap.set(`${pl}|S${sl}|${ver}`, f); });
@@ -19384,9 +19390,23 @@ async function maybeAutoStartTour() {
                 if (a.ingreso > a.dia) a.ingreso = a.dia;
             });
             // Pendientes de hoy (los autorizados a mano ya están en Autorizados).
-            const pends = modelo.items.filter((it) => en('planta', it.v.planta) && !manual(it)).map((it) => ({ it, cuenta: it.nuevo ? SEG_MES : SEG_BK, ingreso: it.nuevo ? enMes(iso(it.base)) : mesIni }));
+            let pends = modelo.items.filter((it) => en('planta', it.v.planta) && !manual(it)).map((it) => ({ it, cuenta: it.nuevo ? SEG_MES : SEG_BK, ingreso: it.nuevo ? enMes(iso(it.base)) : mesIni }));
+            if (cerrado) {
+                // Pendientes al cierre del mes elegido: los pendientes de hoy que ya eran de ese mes o de antes, más los que se
+                // autorizaron después de ese mes pero ya habían llegado (fecha de registro o solicitud hasta el cierre).
+                pends = modelo.items.filter((it) => en('planta', it.v.planta) && !manual(it) && it.m && it.m <= mesSel)
+                    .map((it) => ({ it, cuenta: it.m === mesSel ? SEG_MES : SEG_BK, ingreso: it.m === mesSel ? enMes(iso(it.base)) : mesIni }));
+                Object.values(autAcum).filter((a) => en('planta', a.p) && a.fa && dayjs(a.fa).format('YYYY-MM-DD') > mesFinIso).forEach((a) => {
+                    const f = (a.cod && sap.get(`${a.p}|R${a.cod}`)) || (a.sol && sap.get(`${a.p}|S${a.sol}|${Number(a.ver) || 0}`)) || {};
+                    const llega = iso(fd(f.fechaRegistro) || fd(f.fechaSolicitud));
+                    const yaEstaba = llega ? llega <= mesFinIso : (a.org === 'BACKLOG' && dayjs(a.fa).format('YYYY-MM') === mes0.add(1, 'month').format('YYYY-MM'));
+                    if (!yaEstaba) return;
+                    const nuevoEnMes = !!llega && llega >= mesIni;
+                    pends.push({ sint: a, it: { v: { planta: a.p } }, cuenta: nuevoEnMes ? SEG_MES : SEG_BK, ingreso: nuevoEnMes ? enMes(llega) : mesIni });
+                });
+            }
             const dias = []; for (let d = mes0; d.month() === mes0.month(); d = d.add(1, 'day')) dias.push(d.format('YYYY-MM-DD'));
-            return { mes0, mesFin, mesIni, mesFinIso, hoyIso, fd, PL, auts, pends, dias };
+            return { mes0, mesFin, mesIni, mesFinIso, hoyIso, fd, PL, auts, pends, dias, cerrado };
         }
         // Filas del cuadro (solo valores). tipo: 'cab' (Del backlog / Solicitudes del mes), 'sub' (complejos / no complejos de lo
         // autorizado), 'tot' (Total de la planta), 'meta' y 'dif' (real − meta acumulado). vals: autorizados por día (null en días futuros).
@@ -19435,7 +19455,7 @@ async function maybeAutoStartTour() {
                 <td class="num aut${f.tipo === 'dif' && typeof f.aut === 'number' ? (f.aut < 0 ? ' neg' : ' pos') : ''}">${n(f.aut)}</td><td class="num pend">${f.tipo === 'sub' || f.tipo === 'dif' ? '' : n(f.pend)}</td><td class="num">${f.tipo === 'sub' || f.tipo === 'dif' ? '' : pct(f.pct)}</td></tr>`;
             return `<div class="bkl-sec">Seguimiento del mes</div>
                 <div class="bkl-seg">
-                    <div class="bkl-seg-cab"><span>Contado desde el ${desde} hasta el ${hasta}</span><button type="button" class="sts-btn" data-bkl-seg-copiar title="Copia los valores del cuadro para pegarlos en Excel">Copiar valores</button></div>
+                    <div class="bkl-seg-cab"><span><select class="bkl-comp" data-bkl-seg-mes aria-label="Mes del seguimiento">${mesesSeguimiento().map((m, i) => `<option value="${i ? m : ''}"${(i ? m : '') === (B.cerrado ? B.mes0.format('YYYY-MM') : '') ? ' selected' : ''}>${esc(SEG_MES_N[+m.slice(5) - 1])} ${m.slice(0, 4)}${i ? ' (cerrado)' : ''}</option>`).join('')}</select> Contado desde el ${desde} hasta el ${hasta}</span><button type="button" class="sts-btn" data-bkl-seg-copiar title="Copia los valores del cuadro para pegarlos en Excel">Copiar valores</button></div>
                     <div class="bkl-seg-scroll"><table class="bkl-seg-tabla">
                         <thead><tr><th scope="col">Planta</th><th scope="col">Pendientes</th><th scope="col">Cantidad</th>${dias.map((d) => `<th scope="col" class="${dom(d) ? 'dom' : ''}">${dayjs(d).format('DD/MM')}</th>`).join('')}<th scope="col">Autorizados</th><th scope="col">Pendiente</th><th scope="col">% Avance</th></tr></thead>
                         <tbody>${filas.map(fila).join('')}</tbody>
@@ -19459,7 +19479,7 @@ async function maybeAutoStartTour() {
         function exportarAutorizados() {
             if (!modelo || modelo.vacio) { Swal.fire({ icon: 'info', title: 'Sin datos', text: 'Espera a que cargue el backlog.', background: '#0f172a', color: '#e2e8f0' }); return; }
             const B = baseSeguimiento(), { mes0, mesFin, hoyIso, fd, auts, pends, dias } = B, { filas } = cuadroSeguimiento(B);
-            const hoyTxt = fmt(hoy()), MES_N = SEG_MES_N;
+            const hoyTxt = dayjs(hoyIso).format('DD/MM/YYYY'), MES_N = SEG_MES_N;
             // Fecha local (no UTC): SheetJS convierte con la hora local; con UTC en Lima saldría el día anterior.
             const fe = (x) => { const y = x && x.isValid ? x : fd(x); return y ? new Date(y.year(), y.month(), y.date()) : ''; };
             const feIso = (d) => (d ? new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) : '');
@@ -19556,9 +19576,13 @@ async function maybeAutoStartTour() {
             // ---- Pendientes de hoy, sin complejidad (Carlos la ve recién al autorizar) ----
             const cabP = ['Planta', 'Cuenta en el mes', 'Ingresó al seguimiento', 'Área', 'Descripción', 'Código del máster', 'Versión', 'Código de solicitud', 'Código por defecto', 'Etapa', 'Estado hoy en SAP', 'Producción Estado',
                 'Estatus', 'Responsable', 'Días pendiente', 'Usuario de ingreso', 'Fecha de compromiso', 'Fecha de ingreso', 'Observación (de SAP)', 'Nota'];
-            const filasP = ordenarExcel(pends.map((x) => x.it)).map((y) => { const it = y.it, v = it.v, n = notaDe(it) || {}, px = pends.find((x) => x.it === it);
+            const filasP = ordenarExcel(pends.filter((x) => !x.sint).map((x) => x.it)).map((y) => { const it = y.it, v = it.v, n = notaDe(it) || {}, px = pends.find((x) => x.it === it);
                 return [PLANTA_NOMBRE[v.planta], px.cuenta, feIso(px.ingreso), it.seccion || '', v.desc || '', v.codigo || '', v.version || '', v.sol || '', v.codDef || '', it.etapa || '',
                     String(v.estado || '').toUpperCase(), prodEstDe(it), estatusProd(it), respProd(it), it.dias === null ? '' : it.dias, n.ui || '', n.c ? fe(n.c + 'T00:00:00') : '', n.fi ? fe(n.fi + 'T00:00:00') : '', v.obs || '', n.t || '']; });
+            // Mes cerrado: los que estaban pendientes al cierre y se autorizaron después (se ven como autorizados en la lista verde).
+            pends.filter((x) => x.sint).forEach((x) => { const a = x.sint;
+                filasP.push([PLANTA_NOMBRE[a.p] || a.p, x.cuenta, feIso(x.ingreso), a.sec || '', a.d || '', a.cod || '', a.ver || '', a.sol || '', '', a.et || '',
+                    `AUTORIZADO EL ${dayjs(a.fa).format('DD/MM/YYYY')}`, '', '', '', '', a.ui || '', '', '', a.o || '', a.n || '']); });
             const hojaLista = (cabL, fs, color) => {
                 const w = XLSX.utils.aoa_to_sheet([cabL, ...fs], { cellDates: true });
                 cabecera(w, 0, cabL.length, color); fechas(w, fs, 1);
