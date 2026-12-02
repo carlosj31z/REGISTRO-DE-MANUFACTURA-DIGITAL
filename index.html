@@ -5860,8 +5860,14 @@ function buildDateColumnMapPlanta1(headerRow, weekLabelRow, hiddenCols) {
 
         const rawCod = row[codigoColIdx];
         if (rawCod === undefined || rawCod === null || rawCod === '') return;
-        const cod = String(rawCod).trim();
-        if (!/^[56]\d{9}$/.test(cod)) return;
+        // Una celda puede traer varios códigos del mismo producto (caso real,
+        // ATE S48/2026: "6000003437 // 6000006266" GRAVAMIN 50mg INY en PV1-5
+        // y ACO-PV). Antes se exigía exactamente un código y la fila entera
+        // se descartaba: ninguno de los dos aparecía. Ahora cada código de
+        // 10 dígitos (5 o 6 al inicio) cuenta como un producto programado con
+        // las mismas fechas.
+        const codigosFila = Array.from(new Set(String(rawCod).match(/(?<!\d)[56]\d{9}(?!\d)/g) || []));
+        if (!codigosFila.length) return;
 
         const prod = productoColIdx !== -1 ? String(row[productoColIdx] || "").trim() : "";
         const scheduledDates = [];
@@ -5890,7 +5896,7 @@ function buildDateColumnMapPlanta1(headerRow, weekLabelRow, hiddenCols) {
 
         if (scheduledDates.length > 0) {
             const futureDates = filtrarFechasFuturas(scheduledDates);
-            if (futureDates.length > 0) {
+            if (futureDates.length > 0) codigosFila.forEach(cod => {
                 const key = `${cod}_${sn}`;
                 if (!pmap.has(key)) pmap.set(key, { codigo: cod, producto: prod, area: sn, fechas: new Set(futureDates) });
                 else futureDates.forEach(d => pmap.get(key).fechas.add(d));
@@ -5900,7 +5906,7 @@ function buildDateColumnMapPlanta1(headerRow, weekLabelRow, hiddenCols) {
                     filtrarFechasFuturas(fechasEnvase).forEach(d => it.fechasEtapa.ENVASE.add(d));
                     filtrarFechasFuturas(fechasAcond).forEach(d => it.fechasEtapa.ACONDICIONADO.add(d));
                 }
-            }
+            });
         }
     });
 });
