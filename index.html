@@ -2631,8 +2631,8 @@
         #tab-backlog .bkl-sec { font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--slate-400); margin:22px 0 10px; }
 
         /* Seguimiento del mes (cuadro al final de la pestaña, el mismo del Excel) */
-        #tab-backlog .bkl-seg { border:1px solid var(--card-border-highlight); border-radius:10px; padding:10px 12px 12px; }
-        #tab-backlog .bkl-seg-cab { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; font-size:12.5px; color:var(--slate-300); margin-bottom:8px; }
+        #tab-backlog .bkl-segm { border:1px solid var(--card-border-highlight); border-radius:10px; padding:10px 12px 12px; }
+        #tab-backlog .bkl-seg-cab { display:flex; align-items:center; justify-content:flex-start; gap:10px; flex-wrap:wrap; font-size:12.5px; color:var(--slate-300); margin-bottom:8px; }
         #tab-backlog .bkl-seg-scroll { overflow-x:auto; }
         #tab-backlog .bkl-seg-tabla { border-collapse:collapse; font-size:12px; white-space:nowrap; user-select:text; }
         #tab-backlog .bkl-seg-tabla th, #tab-backlog .bkl-seg-tabla td { border:1px solid rgba(148,163,184,.22); padding:3px 6px; }
@@ -2644,6 +2644,8 @@
         #tab-backlog .bkl-seg-tabla tr.t-cab td.que, #tab-backlog .bkl-seg-tabla tr.t-cab td.cant, #tab-backlog .bkl-seg-tabla td.aut { font-weight:700; }
         #tab-backlog .bkl-seg-tabla tr.t-sub td { color:#86efac; font-style:italic; }
         #tab-backlog .bkl-seg-tabla tr.t-sub td.que { padding-left:18px; }
+        #tab-backlog .bkl-seg-tabla td.org { font-weight:700; }
+        #tab-backlog .bkl-seg-tabla td.dia1 { border-left:2px solid rgba(148,163,184,.55); }
         #tab-backlog .bkl-seg-tabla tr.t-tot td { font-weight:700; background:rgba(59,130,246,.14); }
         #tab-backlog .bkl-seg-tabla tr.t-tot.gran td { background:rgba(59,130,246,.24); }
         #tab-backlog .bkl-seg-tabla tr.t-meta td, #tab-backlog .bkl-seg-tabla tr.t-meta th, #tab-backlog .bkl-seg-tabla tr.t-dif td { color:#c4b5fd; }
@@ -19505,25 +19507,29 @@ async function maybeAutoStartTour() {
             const desde = B.mes0.format('DD/MM/YYYY'), hasta = dayjs(B.hoyIso).format('DD/MM/YYYY');
             const n = (v) => (v === null || v === undefined ? '' : v), pct = (v) => (v === null || v === undefined ? '' : `${Math.round(v * 100)}%`);
             const dom = (d) => dayjs(d).day() === 0;
+            // Columnas (pedido de CINTIA, 02/12/2026): Origen (Del backlog / Solicitudes del mes) aparte de la complejidad, y
+            // Autorizados, Pendiente y % Avance junto a Cantidad para verlos sin desplazar. Solo cambia el orden de lo que se muestra.
             const fila = (f) => `<tr class="t-${f.tipo}${f.gran ? ' gran' : ''}">
-                <th scope="row" class="pl">${esc(f.planta || '')}</th><td class="que">${esc(f.nom.trim())}</td><td class="num cant">${n(f.cant)}</td>
-                ${f.vals.map((v, k) => `<td class="num${dom(dias[k]) ? ' dom' : ''}${f.tipo === 'dif' && typeof v === 'number' ? (v < 0 ? ' neg' : ' pos') : ''}">${n(v)}</td>`).join('')}
-                <td class="num aut${f.tipo === 'dif' && typeof f.aut === 'number' ? (f.aut < 0 ? ' neg' : ' pos') : ''}">${n(f.aut)}</td><td class="num pend">${f.tipo === 'sub' || f.tipo === 'dif' ? '' : n(f.pend)}</td><td class="num">${f.tipo === 'sub' || f.tipo === 'dif' ? '' : pct(f.pct)}</td></tr>`;
+                <th scope="row" class="pl">${esc(f.planta || '')}</th><td class="org">${esc(origenSeg(f))}</td><td class="que">${f.tipo === 'sub' ? esc(f.nom.trim()) : ''}</td><td class="num cant">${n(f.cant)}</td>
+                <td class="num aut${f.tipo === 'dif' && typeof f.aut === 'number' ? (f.aut < 0 ? ' neg' : ' pos') : ''}">${n(f.aut)}</td><td class="num pend">${f.tipo === 'sub' || f.tipo === 'dif' ? '' : n(f.pend)}</td><td class="num">${f.tipo === 'sub' || f.tipo === 'dif' ? '' : pct(f.pct)}</td>
+                ${f.vals.map((v, k) => `<td class="num${k ? '' : ' dia1'}${dom(dias[k]) ? ' dom' : ''}${f.tipo === 'dif' && typeof v === 'number' ? (v < 0 ? ' neg' : ' pos') : ''}">${n(v)}</td>`).join('')}</tr>`;
             return `<div class="bkl-sec">Seguimiento del mes</div>
-                <div class="bkl-seg">
+                <div class="bkl-segm">
                     <div class="bkl-seg-cab"><span><select class="bkl-comp" data-bkl-seg-mes aria-label="Mes del seguimiento">${mesesSeguimiento().map((m, i) => `<option value="${i ? m : ''}"${(i ? m : '') === (B.cerrado ? B.mes0.format('YYYY-MM') : '') ? ' selected' : ''}>${esc(SEG_MES_N[+m.slice(5) - 1])} ${m.slice(0, 4)}${i ? ' (cerrado)' : ''}</option>`).join('')}</select> Contado desde el ${desde} hasta el ${hasta}</span><button type="button" class="sts-btn" data-bkl-seg-copiar title="Copia los valores del cuadro para pegarlos en Excel">Copiar valores</button></div>
                     <div class="bkl-seg-scroll"><table class="bkl-seg-tabla">
-                        <thead><tr><th scope="col">Planta</th><th scope="col">Pendientes</th><th scope="col">Cantidad</th>${dias.map((d) => `<th scope="col" class="${dom(d) ? 'dom' : ''}">${dayjs(d).format('DD/MM')}</th>`).join('')}<th scope="col">Autorizados</th><th scope="col">Pendiente</th><th scope="col">% Avance</th></tr></thead>
+                        <thead><tr><th scope="col">Planta</th><th scope="col">Origen</th><th scope="col">Complejidad</th><th scope="col">Cantidad</th><th scope="col">Autorizados</th><th scope="col">Pendiente</th><th scope="col">% Avance</th>${dias.map((d, k) => `<th scope="col" class="${dom(d) ? 'dom' : ''}${k ? '' : ' dia1'}">${dayjs(d).format('DD/MM')}</th>`).join('')}</tr></thead>
                         <tbody>${filas.map(fila).join('')}</tbody>
                     </table></div>
                 </div>`;
         }
-        // Copiar valores: texto separado por tabulaciones (Excel lo pega celda por celda).
+        // Texto de la columna Origen: Del backlog / Solicitudes del mes en su fila, Total, y Meta con su texto.
+        const origenSeg = (f) => (f.tipo === 'sub' ? '' : f.tipo === 'tot' ? 'Total' : f.nom.trim());
+        // Copiar valores: texto separado por tabulaciones (Excel lo pega celda por celda), en el mismo orden de columnas del cuadro.
         async function copiarSeguimiento() {
             const B = baseSeguimiento(), { filas, dias } = cuadroSeguimiento(B);
             const n = (v) => (v === null || v === undefined ? '' : String(v)), pct = (v) => (v === null || v === undefined ? '' : `${Math.round(v * 100)}%`);
-            const lineas = [['Planta', 'Pendientes', 'Cantidad', ...dias.map((d) => dayjs(d).format('DD/MM/YYYY')), 'Autorizados', 'Pendiente', '% Avance'].join('\t'),
-                ...filas.map((f) => [f.planta || '', f.nom.trim(), n(f.cant), ...f.vals.map(n), n(f.aut), f.tipo === 'sub' || f.tipo === 'dif' ? '' : n(f.pend), f.tipo === 'sub' || f.tipo === 'dif' ? '' : pct(f.pct)].join('\t'))];
+            const lineas = [['Planta', 'Origen', 'Complejidad', 'Cantidad', 'Autorizados', 'Pendiente', '% Avance', ...dias.map((d) => dayjs(d).format('DD/MM/YYYY'))].join('\t'),
+                ...filas.map((f) => [f.planta || '', origenSeg(f), f.tipo === 'sub' ? f.nom.trim() : '', n(f.cant), n(f.aut), f.tipo === 'sub' || f.tipo === 'dif' ? '' : n(f.pend), f.tipo === 'sub' || f.tipo === 'dif' ? '' : pct(f.pct), ...f.vals.map(n)].join('\t'))];
             const txt = lineas.join('\r\n');
             let ok = false;
             try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) {
