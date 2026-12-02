@@ -4146,6 +4146,7 @@ alter publication supabase_realtime add table public.rmd_dashboard_kv;`;
             if (CLAVES_COMPARTIDAS[key] && colasCompartidas.has(key)) return;
             // La foto diaria la guarda otra persona: no hace falta recalcular aquí.
             if (key === 'val_backlog_notas' || key === 'val_backlog_complejidad') { BacklogRmd.recargarNotas(); return; }
+            if (key === 'val_seguimiento_cuadro') return; // copia del cuadro para el portal: no cambia nada de esta página
             if (!key.startsWith('acuerdo:') && key !== 'ind_fotos_flujo') { StatusRmd.recargarPronto(); BacklogRmd.recargarPronto(); }
             if (key.startsWith('acuerdo:')) {
                 Acuerdos.recargarPronto();
@@ -8259,6 +8260,8 @@ async function downloadPlanProduccionFromCloud() {
                 const r = await procesarFilasRmd(rows, { fileName: `SAP_${String(msg.generado || '').slice(0, 10) || 'portal'}.xlsx`, origen: 'sap', generado: msg.generado,
                     usuarioTxt: identidadSap ? identidadSap.usuarioTxt : null });
                 responder(r && r.ok ? { ok: true, resumen: r.resumen } : { ok: false, motivo: (r && r.motivo) || 'no se pudo procesar' });
+                // «Seguimiento» del portal lee el cuadro del mes: se recalcula el backlog con los datos recién llegados (02/12/2026).
+                if (r && r.ok) setTimeout(() => { try { BacklogRmd.actualizar(); } catch (err) { console.warn('Backlog tras SAP:', err); } }, 1500);
                 if (r && r.ok && currentTab !== 'produccion' && typeof switchTab === 'function') switchTab('produccion');
             } catch (err) {
                 console.error(err);
@@ -19338,6 +19341,7 @@ async function maybeAutoStartTour() {
                     if (!modelo) pintar();
                     modelo = await calcular();
                     pintar();
+                    publicarSeguimiento();
                 } catch (err) {
                     console.error('Backlog:', err);
                     const cont = document.getElementById('bklContenido');
@@ -19522,16 +19526,39 @@ async function maybeAutoStartTour() {
         // Copiar valores: texto separado por tabulaciones (Excel lo pega celda por celda).
         async function copiarSeguimiento() {
             const B = baseSeguimiento(), { filas, dias } = cuadroSeguimiento(B);
-            const n = (v) => (v === null || v === undefined ? '' : String(v)), pct = (v) => (v === null || v === undefined ? '' : `${Math.round(v * 100)}%`);
-            const lineas = [['Planta', 'Pendientes', 'Cantidad', ...dias.map((d) => dayjs(d).format('DD/MM/YYYY')), 'Autorizados', 'Pendiente', '% Avance'].join('\t'),
-                ...filas.map((f) => [f.planta || '', f.nom.trim(), n(f.cant), ...f.vals.map(n), n(f.aut), f.tipo === 'sub' || f.tipo === 'dif' ? '' : n(f.pend), f.tipo === 'sub' || f.tipo === 'dif' ? '' : pct(f.pct)].join('\t'))];
-            const txt = lineas.join('\r\n');
+            const txt = tsvSeguimiento(filas, dias);
             let ok = false;
             try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) {
                 const ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
                 try { ok = document.execCommand('copy'); } catch (e2) { ok = false; } ta.remove();
             }
             Swal.fire({ toast: true, position: 'top-end', timer: 2200, showConfirmButton: false, icon: ok ? 'success' : 'error', title: ok ? 'Valores copiados: pégalos en Excel' : 'No se pudo copiar', background: '#0f172a', color: '#e2e8f0' });
+        }
+        // Texto de «Copiar valores» (también lo usa «Seguimiento» del portal, por la copia publicada).
+        function tsvSeguimiento(filas, dias) {
+            const n = (v) => (v === null || v === undefined ? '' : String(v)), pct = (v) => (v === null || v === undefined ? '' : `${Math.round(v * 100)}%`);
+            const lineas = [['Planta', 'Pendientes', 'Cantidad', ...dias.map((d) => dayjs(d).format('DD/MM/YYYY')), 'Autorizados', 'Pendiente', '% Avance'].join('\t'),
+                ...filas.map((f) => [f.planta || '', f.nom.trim(), n(f.cant), ...f.vals.map(n), n(f.aut), f.tipo === 'sub' || f.tipo === 'dif' ? '' : n(f.pend), f.tipo === 'sub' || f.tipo === 'dif' ? '' : pct(f.pct)].join('\t'))];
+            return lineas.join('\r\n');
+        }
+        // Copia del cuadro del mes en curso para «Seguimiento» del portal (userscript 1.170.0, pedido de CINTIA, 02/12/2026): los mismos
+        // valores y el mismo texto de «Copiar valores», con las dos plantas. Solo se guarda si cambió; no cambia ningún cálculo.
+        const CLAVE_SEG_CUADRO = 'val_seguimiento_cuadro';
+        let segPublicado = '';
+        async function publicarSeguimiento() {
+            if (!modelo || modelo.vacio || !en('planta', 'P1') || !en('planta', 'P2')) return;
+            const antes = segMes; segMes = '';
+            try {
+                const B = baseSeguimiento(), { filas, dias } = cuadroSeguimiento(B);
+                const snap = { v: 1, mes: B.mes0.format('YYYY-MM'), desde: B.mes0.format('YYYY-MM-DD'), hasta: B.hoyIso, dias,
+                    filas: filas.map((f) => ({ t: f.tipo, pl: f.planta || '', nom: f.nom.trim(), cant: f.cant === undefined ? null : f.cant, vals: f.vals, aut: f.aut === undefined ? null : f.aut,
+                        pend: f.tipo === 'sub' || f.tipo === 'dif' || f.pend === undefined ? null : f.pend, pct: f.tipo === 'sub' || f.tipo === 'dif' || f.pct === undefined ? null : f.pct, gran: !!f.gran })),
+                    tsv: tsvSeguimiento(filas, dias) };
+                const firma = JSON.stringify(snap); if (firma === segPublicado) return;
+                segPublicado = firma;
+                await storeSet(CLAVE_SEG_CUADRO, Object.assign(snap, { generado: new Date().toISOString() }));
+            } catch (e) { console.warn('Seguimiento: no se publicó la copia del cuadro', e); }
+            finally { segMes = antes; }
         }
         function exportarAutorizados() {
             if (!modelo || modelo.vacio) { Swal.fire({ icon: 'info', title: 'Sin datos', text: 'Espera a que cargue el backlog.', background: '#0f172a', color: '#e2e8f0' }); return; }
