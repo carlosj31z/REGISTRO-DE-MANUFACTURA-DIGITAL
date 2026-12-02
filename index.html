@@ -2631,8 +2631,9 @@
         #tab-backlog .bkl-sec { font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--slate-400); margin:22px 0 10px; }
 
         /* Seguimiento del mes (cuadro al final de la pestaña, el mismo del Excel) */
-        #tab-backlog .bkl-seg { border:1px solid var(--card-border-highlight); border-radius:10px; padding:10px 12px 12px; }
-        #tab-backlog .bkl-seg-cab { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; font-size:12.5px; color:var(--slate-300); margin-bottom:8px; }
+        /* (clase propia: «bkl-seg» es la del selector segmentado, display:inline-flex, que ponía la cabecera a la izquierda de la tabla) */
+        #tab-backlog .bkl-segm { border:1px solid var(--card-border-highlight); border-radius:10px; padding:10px 12px 12px; }
+        #tab-backlog .bkl-seg-cab { display:flex; align-items:center; justify-content:flex-start; gap:10px; flex-wrap:wrap; font-size:12.5px; color:var(--slate-300); margin-bottom:8px; }
         #tab-backlog .bkl-seg-scroll { overflow-x:auto; }
         #tab-backlog .bkl-seg-tabla { border-collapse:collapse; font-size:12px; white-space:nowrap; user-select:text; }
         #tab-backlog .bkl-seg-tabla th, #tab-backlog .bkl-seg-tabla td { border:1px solid rgba(148,163,184,.22); padding:3px 6px; }
@@ -19510,7 +19511,7 @@ async function maybeAutoStartTour() {
                 ${f.vals.map((v, k) => `<td class="num${dom(dias[k]) ? ' dom' : ''}${f.tipo === 'dif' && typeof v === 'number' ? (v < 0 ? ' neg' : ' pos') : ''}">${n(v)}</td>`).join('')}
                 <td class="num aut${f.tipo === 'dif' && typeof f.aut === 'number' ? (f.aut < 0 ? ' neg' : ' pos') : ''}">${n(f.aut)}</td><td class="num pend">${f.tipo === 'sub' || f.tipo === 'dif' ? '' : n(f.pend)}</td><td class="num">${f.tipo === 'sub' || f.tipo === 'dif' ? '' : pct(f.pct)}</td></tr>`;
             return `<div class="bkl-sec">Seguimiento del mes</div>
-                <div class="bkl-seg">
+                <div class="bkl-segm">
                     <div class="bkl-seg-cab"><span><select class="bkl-comp" data-bkl-seg-mes aria-label="Mes del seguimiento">${mesesSeguimiento().map((m, i) => `<option value="${i ? m : ''}"${(i ? m : '') === (B.cerrado ? B.mes0.format('YYYY-MM') : '') ? ' selected' : ''}>${esc(SEG_MES_N[+m.slice(5) - 1])} ${m.slice(0, 4)}${i ? ' (cerrado)' : ''}</option>`).join('')}</select> Contado desde el ${desde} hasta el ${hasta}</span><button type="button" class="sts-btn" data-bkl-seg-copiar title="Copia los valores del cuadro para pegarlos en Excel">Copiar valores</button></div>
                     <div class="bkl-seg-scroll"><table class="bkl-seg-tabla">
                         <thead><tr><th scope="col">Planta</th><th scope="col">Pendientes</th><th scope="col">Cantidad</th>${dias.map((d) => `<th scope="col" class="${dom(d) ? 'dom' : ''}">${dayjs(d).format('DD/MM')}</th>`).join('')}<th scope="col">Autorizados</th><th scope="col">Pendiente</th><th scope="col">% Avance</th></tr></thead>
