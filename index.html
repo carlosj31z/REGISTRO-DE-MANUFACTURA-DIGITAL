@@ -13471,11 +13471,14 @@ async function maybeAutoStartTour() {
         const enLista = (lista, v) => !!(v && v.codigo && lista[v.planta] && lista[v.planta].has(String(v.codigo).trim()));
         // Suspensiones después de la revisión del equipo (06/11/2026): aún sin decisión, cuentan como suspendidos que se mantienen.
         const REVISION_SUSPENDIDOS = Date.parse('2026-11-06T00:00:00-05:00');
-        const esInactivo = (v) => !!(v && (v.estado === 'INACTIVO' || (v.codigo && RMD_INACTIVOS[v.planta] && RMD_INACTIVOS[v.planta].has(String(v.codigo).trim()))));
+        // 03/12/2026 (pedido de Carlos: «esos inactivos reales también deben reflejarse en la página status rmd y no considerarlos»):
+        // INACTIVO = solo el estado real Inactivo (996) de SAP. La lista del equipo (RMD_INACTIVOS) ya no decide quién es INACTIVO
+        // (un RMD de la lista que vuelve a Suspendido cuenta como suspendido); solo aporta lote, forecast y OP de la decisión.
+        const esInactivo = (v) => !!(v && v.estado === 'INACTIVO');
         // Firma de la lista de INACTIVO (27/11/2026, pedido de Carlos: «esto borra de indicadores»): el cuadro guardado con otra lista
         // se vuelve a calcular al mostrarse, sin esperar a la siguiente sincronización.
         // También cambia con la lista de solicitudes bloqueadas (SOLICITUDES_BLOQUEADAS), que salen de los pendientes.
-        const FIRMA_INACTIVOS = `${RMD_INACTIVOS.P1.size}|${RMD_INACTIVOS.P2.size}|sb:${[...SOLICITUDES_BLOQUEADAS].sort().join(',')}`;
+        const FIRMA_INACTIVOS = `real996|${RMD_INACTIVOS.P1.size}|${RMD_INACTIVOS.P2.size}|sb:${[...SOLICITUDES_BLOQUEADAS].sort().join(',')}`;
         // Los suspendidos que el equipo mantiene (los de RMD_SUSPENDIDOS_EQUIPO y los suspendidos después de la revisión, si son la
         // última versión) suman al backlog desde el mes en curso
         // (los meses cerrados quedan como se reportaron) o desde su suspensión, si es posterior. false = solo masivos, como antes.
@@ -13703,9 +13706,8 @@ async function maybeAutoStartTour() {
                 if (!r || !r.length) return;
                 let estado = normalizeEstadoRmd(txt(r, c.estado));
                 if (!ES_REGISTRADO_O_INACTIVO.has(estado) && !ES_SOLICITUD_ABIERTA.has(estado)) return;
-                // 27/11/2026 (pedido de Carlos): un Ingresado que está en la lista de INACTIVO no es pendiente ni Ingresado: cuenta
-                // como INACTIVO (el Resumen ya lo suma en la lista).
-                if (estado === 'INGRESADO' && esInactivo({ planta: plantaDe(r[c.planta]), codigo: txt(r, c.codigo) })) estado = 'INACTIVO';
+                // 27/11/2026: un Ingresado de la lista contaba como INACTIVO. Desde el 03/12/2026 solo cuenta el estado real de SAP (los 3
+                // Ingresados de la lista ya están Inactivos en SAP).
                 const obs = txt(r, c.observacion), fAutSap = c.fechaAutorizacion >= 0 ? fechaDe(r[c.fechaAutorizacion]) : null;
                 versiones.push({ planta: plantaDe(r[c.planta]), estado, codigo: txt(r, c.codigo), sol: txt(r, c.solicitud), version: Number(txt(r, c.version)) || 0,
                     etapa: txt(r, c.etapa), desc: txt(r, c.descripcion), codDef: txt(r, c.codigoPorDefecto), obs, prodEstado: txt(r, c.produccionEstado),
@@ -17520,8 +17522,10 @@ async function maybeAutoStartTour() {
             const sap = new Map();
             filas.forEach((f) => { const pl = plantaDe(f.planta), c = String(f.codigo || '').trim(); if (pl && c && !sap.has(`${pl}|${c}`)) sap.set(`${pl}|${c}`, f); });
             const dec = [];
-            ['P1', 'P2'].forEach((pl) => DECISION_EQUIPO[pl].forEach((d, cod) => { if (d.c !== 'I') return; const f = sap.get(`${pl}|${cod}`);
-                dec.push({ pl, cod, c: 'I', d, fS: d.fSusp ? dTxt(d.fSusp) : null, v: f ? { desc: f.descripcion || '', etapa: f.etapa || '', estado: normalizeEstadoRmd(f.estado), version: Number(f.version) || '' } : null }); }));
+            // 03/12/2026 (pedido de Carlos): los INACTIVO de la tabla son los que hoy están Inactivos en SAP (última versión de su master,
+            // estado 996), estén o no en la lista del equipo; de la lista solo se toman lote, forecast y OP.
+            [...ultimas].forEach((v) => { if (v.estado !== 'INACTIVO' || !(v.planta === 'P1' || v.planta === 'P2')) return; const d = decision(v) || {};
+                dec.push({ pl: v.planta, cod: String(v.codigo || '').trim(), c: 'I', d, fS: d.fSusp ? dTxt(d.fSusp) : null, v: { desc: v.desc || '', etapa: v.etapa || '', estado: v.estado, version: v.version } }); });
             const resumen = { P1: { AUTORIZADO: 0, INGRESADO: 0, SUSPENDIDO: 0, INACTIVO: 0 }, P2: { AUTORIZADO: 0, INGRESADO: 0, SUSPENDIDO: 0, INACTIVO: 0 } };
             const enSusp = new Map(susp.map((x) => [x.v, x])), susNoPend = [];
             // 14/11/2026 (pedido de Carlos, con su Excel «RMD última versión»): Autorizados, Ingresados y Suspendidos son los de la
@@ -17546,7 +17550,8 @@ async function maybeAutoStartTour() {
                 if (v.estado === 'SUSPENDIDO' && !esInactivo(v) && !reemplazoDe(v)) dec.push({ pl: v.planta, cod: String(v.codigo || '').trim(), c: 'S', d: decision(v) || {}, fS: suspDe(v), full: v, pend: enSusp.get(v) || null, v: { desc: v.desc || '', etapa: v.etapa || '', estado: v.estado, version: v.version } });
             });
             // 30/11/2026: además de la lista, los masters cuya última versión hoy está Inactiva en SAP (estado 996) y no están en la lista.
-            ['P1', 'P2'].forEach((pl) => { resumen[pl].INACTIVO = RMD_INACTIVOS[pl].size + [...ultimas].filter((v) => v.planta === pl && v.estado === 'INACTIVO' && !RMD_INACTIVOS[pl].has(String(v.codigo || '').trim())).length; });
+            // 03/12/2026: INACTIVO del Resumen = última versión de cada master hoy Inactiva en SAP (996), esté o no en la lista del equipo.
+            ['P1', 'P2'].forEach((pl) => { resumen[pl].INACTIVO = [...ultimas].filter((v) => v.planta === pl && v.estado === 'INACTIVO').length; });
             // Autorizados al corte (los que suma la tarjeta RMD AUTORIZADOS): última versión de cada master hoy Autorizada.
             const autCorte = [...ultimas].filter((v) => v.estado === 'AUTORIZADO' && resumen[v.planta]);
             return { corte, mes, pend, susp, aut, dec, resumen, omitidos, susNoPend, autCorte, reemplazados, inactMes, cuentaRmd };
