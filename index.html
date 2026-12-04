@@ -18471,6 +18471,30 @@ async function maybeAutoStartTour() {
         const claveDe = (v) => `${v.planta}|${v.codigo ? 'R' + String(v.codigo).trim() : 'S' + String(v.sol || '').trim()}`;
         const firmaDe = (it) => `${it.v.estado}|${it.v.version}`;
         const notaDe = (it) => notas[it.k] || (it.kSol && notas[it.kSol]) || null;
+        // ---------- Usuario de ingreso hasta la autorización (pedido de Carlos, 04/12/2026) ----------
+        // «El nombre de Usuario de ingreso debe estar permanente hasta su autorización: se mantiene en suspendido, solicitado,
+        // ingresado y recién se borra en autorizado». La nota se guarda por código de RMD o de solicitud, y al pasar de Suspendido
+        // a Solicitado (versión nueva) la clave cambia y el nombre se perdía. Por eso el usuario se guarda también por LÍNEA
+        // (planta + descripción + etapa, la misma regla que quita los duplicados) en «L|<línea>»: { ui, f, ver }. Se borra cuando la
+        // línea se autoriza en SAP (con lo demás anotado antes de la autorización).
+        const lineaUiDe = (v) => { const e = etapaDe(v), d = String(v.desc || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase().replace(/\s+/g, ' ');
+            return d ? `L|${v.planta}|D:${d}|${e}` : v.codDef ? `L|${v.planta}|C:${normalizeMaterialCode(v.codDef)}|${e}` : ''; };
+        // Una versión que ya estuvo autorizada (Suspendido, o Ingresado reabierto) no toma un nombre anotado hasta el día de su autorización.
+        const uiLineaDe = (v) => {
+            const kl = lineaUiDe(v), r = kl ? notas[kl] : null;
+            if (!r || !r.ui) return '';
+            const fa = [v.fAut, v.fAutSap].find((d) => d && d.isValid && d.isValid());
+            if (fa && !(r.f && Date.parse(r.f) > fa.endOf('day').valueOf())) return '';
+            return r.ui;
+        };
+        const uiDe = (it) => { const n = notaDe(it); return (n && n.ui) || uiLineaDe(it.v) || ''; };
+        // Lo que se escribe en la línea al anotar el usuario de un pendiente (vacío = se quita).
+        const conUiLinea = (obj, v, ui, ahora) => {
+            const kl = lineaUiDe(v); if (!kl) return obj;
+            const r = Object.assign({}, obj);
+            if (ui) r[kl] = { ui, f: ahora, ver: v.version || '' }; else delete r[kl];
+            return r;
+        };
         const nombres = () => Object.values(typeof DNI_DIRECTORIO === 'object' ? DNI_DIRECTORIO : {});
         // Autorizado a mano y SAP sigue igual (mismo estado y versión): ya no es pendiente.
         const manual = (it) => { const n = notaDe(it); return !!(n && n.ok && n.ok.firma === firmaDe(it)); };
@@ -18772,6 +18796,21 @@ async function maybeAutoStartTour() {
                     ult: ultimaTraz(v, x.fS || null), cambio: null,
                     flujo: v.codigo ? flujoIdx.get(`${v.planta}|R${String(v.codigo).trim()}|${Number(v.version) || 0}`) || null : null };
             });
+            // Usuario de ingreso por línea (04/12/2026): lo ya anotado por código pasa a su línea, así no se pierde cuando cambie la
+            // clave. Incluye los Suspendidos que ya salieron de la lista por tener una versión nueva Solicitada o Ingresada (allí se
+            // había perdido el nombre); solo lo anotado después de su autorización.
+            try {
+                let uiNuevas = 0;
+                const pasarALinea = (v, n) => {
+                    const kl = lineaUiDe(v); if (!kl || !n || !n.ui || notas[kl]) return;
+                    const fa = [v.fAut, v.fAutSap].find((d) => d && d.isValid && d.isValid());
+                    if (fa && !(n.f && Date.parse(n.f) > fa.endOf('day').valueOf())) return;
+                    notas = Object.assign({}, notas, { [kl]: { ui: n.ui, f: n.f || new Date().toISOString(), ver: v.version || '' } }); uiNuevas++;
+                };
+                items.forEach((it) => pasarALinea(it.v, notaDe(it)));
+                (bk.omitidos || []).forEach((o) => { if (o && o.v) pasarALinea(o.v, notas[claveDe(o.v)]); });
+                if (uiNuevas) await storeSet(CLAVE_NOTAS, notas);
+            } catch (err) { console.warn('Backlog: no se pudo pasar el usuario de ingreso a su línea', err); }
             items.forEach((it) => { it.sug = sugerir(it); it.cc = CcBacklog.motivos(it.v, it.tipo); });
             await revisarCambiosDeEstado(items);
             // Autorizados del backlog: los autorizados del mes en SAP (todos venían de esta lista: backlog o solicitud del mes) y
@@ -18784,7 +18823,7 @@ async function maybeAutoStartTour() {
                 const iso = (d) => (d && d.isValid && d.isValid() ? d.toISOString() : '');
                 const base = (v, x) => ({ p: v.planta, d: v.desc || '', sec: x.sec || '', et: etapaDe(v), o: v.obs || '', n: ((notas[claveDe(v)] || {}).t) || '', c: ((notas[claveDe(v)] || {}).c) || '', cod: v.codigo ? String(v.codigo).trim() : '',
                     sol: v.sol ? String(v.sol).trim() : '', ver: v.version, org: x.org || '', g: new Date().toISOString(),
-                    ui: ((notas[claveDe(v)] || {}).ui) || '', fi: ((notas[claveDe(v)] || {}).fi) || '' });
+                    ui: ((notas[claveDe(v)] || {}).ui) || ((v.codigo && v.sol && notas[`${v.planta}|S${String(v.sol).trim()}`]) || {}).ui || ((notas[lineaUiDe(v)] || {}).ui) || '', fi: ((notas[claveDe(v)] || {}).fi) || '' });
                 bk.aut.forEach((a) => {
                     const v = a.v, k = `${v.planta}|${claveDe(v).split('|')[1]}|${v.version}`, prev = autAcum[k];
                     // Ya guardado desde SAP: solo se corrige el origen si la regla cambió (03/12/2026: solicitado el mes anterior = backlog).
@@ -18829,6 +18868,9 @@ async function maybeAutoStartTour() {
                         if (n.f && Date.parse(n.f) > fa) return;
                         notas = Object.assign({}, notas); delete notas[k]; notasCambiadas = true;
                     });
+                    // Usuario de ingreso de la línea: se borra con la autorización (solo lo anotado hasta ese día).
+                    const kl = lineaUiDe(v), r = kl ? notas[kl] : null;
+                    if (r && !(r.f && Date.parse(r.f) > fa)) { notas = Object.assign({}, notas); delete notas[kl]; notasCambiadas = true; }
                 });
                 if (notasCambiadas) await storeSet(CLAVE_NOTAS, notas);
             } catch (err) { console.warn('Backlog: no se pudo guardar los autorizados acumulados', err); }
@@ -18863,7 +18905,7 @@ async function maybeAutoStartTour() {
             if (!sinEstado && !en('estado', estadoDe(it).m || SIN_ESTATUS)) return false;
             if (vista.cc && !(it.cc || []).includes(vista.cc)) return false;
             if (!en('desc', descDe(it))) return false;
-            if (!en('usuario', String((n && n.ui) || '').trim().toUpperCase() || SIN_DATO)) return false;
+            if (!en('usuario', String(uiDe(it)).trim().toUpperCase() || SIN_DATO)) return false;
             if (!en('comp', compDe(n))) return false;
             if (valoresDe('cambio').length && !valoresDe('cambio').some((x) => cambioCumple(it, x))) return false;
             if (!en('area', it.seccion || SIN_DATO)) return false;
@@ -18944,7 +18986,7 @@ async function maybeAutoStartTour() {
                     <div class="bkl-ult">${ult ? `<span title="${ult.traz ? 'Última fecha de la Trazabilidad de SAP' : 'Sin cambios en la Trazabilidad leída: fecha de registro, solicitud o suspensión del maestro de SAP'}">${fmt(ult.f)}${ult.traz ? '' : ' <span class="pie">(maestro)</span>'}</span>` : '—'}${it.dias !== null ? `<div class="pie">${plural(it.dias, 'día', 'días')} pendiente</div>` : ''}</div></td>
                 <td class="prod-est">${htmlProdEst(it)}</td>
                 <td class="ingreso"><div class="bkl-ing">
-                    <label><span>Usuario de ingreso</span><input type="text" class="bkl-comp bkl-ui" data-bkl-ui="${k}" value="${esc((n && n.ui) || '')}" list="bklUsuarios" placeholder="Usuario…"></label>
+                    <label><span>Usuario de ingreso</span><input type="text" class="bkl-comp bkl-ui" data-bkl-ui="${k}" value="${esc(uiDe(it))}" list="bklUsuarios" placeholder="Usuario…"></label>
                     <label><span>Fecha de compromiso</span><input type="date" class="bkl-comp${comp === 'vencido' ? ' vencido' : ''}" data-bkl-comp="${k}" value="${esc((n && n.c) || '')}"></label>
                     <label><span>Fecha de ingreso</span><input type="date" class="bkl-comp" data-bkl-fi="${k}" value="${esc((n && n.fi) || '')}"></label>
                 </div></td>
@@ -19011,7 +19053,7 @@ async function maybeAutoStartTour() {
                 ${sel('planta', 'Planta', [['P1', 'ATE'], ['P2', 'LIMA']])}
                 ${sel('desc', 'Descripción', unicos(descDe).map(id))}
                 ${sel('area', 'Área', unicos((it) => it.seccion || SIN_DATO).map(id))}
-                ${sel('usuario', 'Usuario de ingreso', unicos((it) => String((notaDe(it) || {}).ui || '').trim().toUpperCase() || SIN_DATO).map(id))}
+                ${sel('usuario', 'Usuario de ingreso', unicos((it) => String(uiDe(it)).trim().toUpperCase() || SIN_DATO).map(id))}
                 ${sel('comp', 'Fecha de compromiso', [['con', 'Con fecha'], ['vencido', 'Vencida'], ['sin', 'Sin fecha']])}
                 ${sel('cambio', 'Cambio de estado', [['alerta', 'Con alerta (sin ver)'], ['hoy', 'Cambió hoy'], ['7', 'Cambió en los últimos 7 días'], ['30', 'Cambió en los últimos 30 días'], ['sin', 'Sin cambios registrados']])}
                 ${sel('sap', 'Estado', unicos((it) => String(it.v.estado || '').toUpperCase()).filter(Boolean).map(id))}
@@ -19174,7 +19216,7 @@ async function maybeAutoStartTour() {
             const foco = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-bkl-buscar]');
             const sinRmd = modelo.sinRmdProg.P1 + modelo.sinRmdProg.P2;
             cont.innerHTML = `
-                ${htmlSelectsCabecera(pendTodos)}<datalist id="bklUsuarios">${[...new Set([...nombres(), ...pendTodos.map((it) => String((notaDe(it) || {}).ui || '').trim()).filter(Boolean)])].map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
+                ${htmlSelectsCabecera(pendTodos)}<datalist id="bklUsuarios">${[...new Set([...nombres(), ...pendTodos.map((it) => String(uiDe(it)).trim()).filter(Boolean)])].map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
                 ${htmlFranja(pendTodos)}
                 ${htmlFiltros()}
                 <p class="bkl-conteo">${hayFiltro ? `Con estos filtros: ${plural(filtrados.length, 'pendiente', 'pendientes')} (ATE ${nPl(filtrados, 'P1')} · LIMA ${nPl(filtrados, 'P2')} · ${nBk} del backlog + ${filtrados.length - nBk} del mes)` : 'Todos los pendientes'}${man ? ` · ${plural(man, 'autorizado a mano (en SAP sigue pendiente)', 'autorizados a mano (en SAP siguen pendientes)')}` : ''}${hayFiltro ? ` · <button type="button" data-bkl-limpiar>Quitar filtros</button>` : ''} · ${vista.orden === 'prio' ? 'orden: compromisos vencidos, bloqueados, Ingresado, Solicitado, Suspendido, más antiguo' : 'orden: planta, backlog y luego mes, Ingresado, Solicitado, Suspendido, descripción'}</p>
@@ -19204,6 +19246,7 @@ async function maybeAutoStartTour() {
             if (nueva.m) nueva.m = estadoId(nueva.m);
             Object.keys(nueva).forEach((x) => { if (nueva[x] === '' || nueva[x] === null || nueva[x] === undefined) delete nueva[x]; });
             notas = Object.assign({}, notas, { [it.k]: nueva });
+            if (cambio.ui !== undefined) notas = conUiLinea(notas, it.v, nueva.ui || '', ahora);
             if (it.kSol && it.kSol !== it.k && notas[it.kSol]) delete notas[it.kSol];
             const ok = await storeSet(CLAVE_NOTAS, notas);
             if (!ok) Swal.fire({ icon: 'warning', title: 'Guardado solo en este equipo', text: 'No se pudo subir a la nube; se reintentará solo.', background: '#0f172a', color: '#e2e8f0' });
@@ -19441,7 +19484,7 @@ async function maybeAutoStartTour() {
             const filas = lista.map((x) => {
                 const it = x.it, v = it.v, n = notaDe(it) || {}, cb = it.cambio;
                 return [PLANTA_NOMBRE[v.planta], it.seccion || '', v.desc || '', v.codigo || (v.sol ? `Solicitud ${v.sol}` : ''), v.version || '', it.etapa || '', String(v.estado || '').toUpperCase(), prodEstDe(it), ...flujoXls(it, d),
-                    cb ? `${cb.de} → ${cb.a} (${fmt(cb.f)})` : '', it.ult ? d(it.ult.f) : '', n.ui || '', n.c ? d(dayjs(n.c + 'T00:00:00')) : '', n.fi ? d(dayjs(n.fi + 'T00:00:00')) : '',
+                    cb ? `${cb.de} → ${cb.a} (${fmt(cb.f)})` : '', it.ult ? d(it.ult.f) : '', uiDe(it), n.c ? d(dayjs(n.c + 'T00:00:00')) : '', n.fi ? d(dayjs(n.fi + 'T00:00:00')) : '',
                     estatusProd(it), respProd(it), v.obs || '', n.t || '', it.k];
             });
             const ws = XLSX.utils.aoa_to_sheet([cab, ...filas], { cellDates: true });
@@ -19714,7 +19757,7 @@ async function maybeAutoStartTour() {
                 'Estatus', 'Responsable', 'Días pendiente', 'Usuario de ingreso', 'Fecha de compromiso', 'Fecha de ingreso', 'Observación (de SAP)', 'Nota'];
             const filasP = ordenarExcel(pends.filter((x) => !x.sint).map((x) => x.it)).map((y) => { const it = y.it, v = it.v, n = notaDe(it) || {}, px = pends.find((x) => x.it === it);
                 return [PLANTA_NOMBRE[v.planta], px.cuenta, feIso(px.ingreso), it.seccion || '', v.desc || '', v.codigo || '', v.version || '', v.sol || '', v.codDef || '', it.etapa || '',
-                    String(v.estado || '').toUpperCase(), prodEstDe(it), ...flujoXls(it, fe), estatusProd(it), respProd(it), it.dias === null ? '' : it.dias, n.ui || '', n.c ? fe(n.c + 'T00:00:00') : '', n.fi ? fe(n.fi + 'T00:00:00') : '', v.obs || '', n.t || '']; });
+                    String(v.estado || '').toUpperCase(), prodEstDe(it), ...flujoXls(it, fe), estatusProd(it), respProd(it), it.dias === null ? '' : it.dias, uiDe(it), n.c ? fe(n.c + 'T00:00:00') : '', n.fi ? fe(n.fi + 'T00:00:00') : '', v.obs || '', n.t || '']; });
             // Mes cerrado: los que estaban pendientes al cierre y se autorizaron después (se ven como autorizados en la lista verde).
             pends.filter((x) => x.sint).forEach((x) => { const a = x.sint;
                 filasP.push([PLANTA_NOMBRE[a.p] || a.p, x.cuenta, feIso(x.ingreso), a.sec || '', a.d || '', a.cod || '', a.ver || '', a.sol || '', '', a.et || '',
@@ -19804,7 +19847,7 @@ async function maybeAutoStartTour() {
                     if (f === null) errores.push(`Fila ${fila}: fecha de compromiso «${r[cComp]}» no válida`);
                     else if (f !== (n.c || '')) c.comp = f;
                 }
-                if (cUi >= 0) { const u = String(r[cUi] === null || r[cUi] === undefined ? '' : r[cUi]).trim(); if (u !== String(n.ui || '').trim()) c.ui = u; }
+                if (cUi >= 0) { const u = String(r[cUi] === null || r[cUi] === undefined ? '' : r[cUi]).trim(); if (u !== String(uiDe(it)).trim()) c.ui = u; }
                 if (cFi >= 0) {
                     const f = fechaXls(r[cFi]);
                     if (f === null) errores.push(`Fila ${fila}: fecha de ingreso «${r[cFi]}» no válida`);
@@ -19850,6 +19893,11 @@ async function maybeAutoStartTour() {
                 const nueva = Object.assign({}, antes, cambio, { u: autor, f: ahora, h });
                 Object.keys(nueva).forEach((x) => { if (nueva[x] === '' || nueva[x] === null || nueva[x] === undefined) delete nueva[x]; });
                 nuevas[k] = nueva;
+                if (c.ui !== undefined) {
+                    const kl = lineaUiDe(c.it.v);
+                    if (kl && nueva.ui) nuevas[kl] = { ui: nueva.ui, f: ahora, ver: c.it.v.version || '' };
+                    else if (kl) delete nuevas[kl];
+                }
             });
             const oks = [];
             if (hayEst) { oks.push(await saveEstatusEtapa()); oks.push(await saveResponsablesEtapa()); }
