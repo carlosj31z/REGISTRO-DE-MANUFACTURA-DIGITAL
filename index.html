@@ -8262,7 +8262,7 @@ async function downloadPlanProduccionFromCloud() {
                 // Con la Trazabilidad ya sumada: la Fecha Autorización de cada RMD con su día y hora de Lima.
                 if (!trazabilidadSap) { try { trazabilidadSap = await storeGet('val_rmd_trazabilidad'); } catch (err) { /* sin Trazabilidad */ } }
                 const rows = filasDesdePuenteSap(msg, trazabilidadSap);
-                // Script v1.182.0+: el flujo de Producción de los Ingresados (jefe, gerente, fecha de envío al jefe y rechazos) para el
+                // Script v1.183.0+: el flujo de Producción de los Ingresados (jefe, gerente, fecha de envío al jefe y rechazos) para el
                 // Excel del backlog (pedido de Carlos, 04/12/2026). Con un script anterior se conserva el último recibido.
                 if (msg.flujoProd && Array.isArray(msg.flujoProd.items)) {
                     try { await storeSet('val_flujo_produccion', { v: 1, generado: msg.flujoProd.generado || msg.generado || new Date().toISOString(), items: msg.flujoProd.items }); }
@@ -18585,7 +18585,7 @@ async function maybeAutoStartTour() {
             if (f && f.rech && !/RECHAZ/.test(t)) return t ? `${t} (RECHAZADO)` : 'RECHAZADO';
             return t || (f && f.est ? String(f.est).toUpperCase() : '');
         };
-        // Flujo de Producción de cada Ingresado (script v1.182.0+, «Enviar a Status RMD»): jefe, gerente, fecha de envío al jefe y,
+        // Flujo de Producción de cada Ingresado (script v1.183.0+, «Enviar a Status RMD»): jefe, gerente, fecha de envío al jefe y,
         // si Producción lo devolvió, fecha, quién y motivo. Clave planta|R<código>|<versión>.
         function indiceFlujo(g) {
             const m = new Map();
