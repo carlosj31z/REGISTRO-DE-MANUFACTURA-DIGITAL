@@ -8262,6 +8262,12 @@ async function downloadPlanProduccionFromCloud() {
                 // Con la Trazabilidad ya sumada: la Fecha Autorización de cada RMD con su día y hora de Lima.
                 if (!trazabilidadSap) { try { trazabilidadSap = await storeGet('val_rmd_trazabilidad'); } catch (err) { /* sin Trazabilidad */ } }
                 const rows = filasDesdePuenteSap(msg, trazabilidadSap);
+                // Script v1.183.0+: el flujo de Producción de los Ingresados (jefe, gerente, fecha de envío al jefe y rechazos) para el
+                // Excel del backlog (pedido de Carlos, 04/12/2026). Con un script anterior se conserva el último recibido.
+                if (msg.flujoProd && Array.isArray(msg.flujoProd.items)) {
+                    try { await storeSet('val_flujo_produccion', { v: 1, generado: msg.flujoProd.generado || msg.generado || new Date().toISOString(), items: msg.flujoProd.items }); }
+                    catch (err) { console.error('Flujo de Producción:', err); }
+                }
                 // Script v1.110.0+: el listado de caracterización del área ya identificado en el portal (pestaña CARACTERIZACIÓN).
                 if (msg.caracterizacion) {
                     try { await Caracterizacion.recibir(msg.caracterizacion); } catch (err) { console.error('Listado de caracterización:', err); }
@@ -11347,7 +11353,7 @@ function updateForecastActiveFiltersBadge() {
             'prod_archivo_original_planta1', 'prod_archivo_original_planta2',
             'prod_historial_planta1', 'prod_historial_planta2', 'prod_acumulado_planta1', 'prod_acumulado_planta2',
             'forecast_data', 'forecast_months_meta',
-            'val_flags', 'val_rmd_autorizados_detalle', 'val_rmd_preciso', 'val_cambios_sap', 'val_op_sap',
+            'val_flags', 'val_rmd_autorizados_detalle', 'val_rmd_preciso', 'val_cambios_sap', 'val_op_sap', 'val_flujo_produccion',
             'val_manual_autorizados', 'val_manual_autorizados_meta', 'val_manual_autorizados_forecast', 'val_manual_autorizados_forecast_meta',
             'val_responsables_etapa', 'val_estatus_etapa', 'val_fecha_inicio_manual',
             'val_rmd_indicadores_mes', 'val_rmd_caracterizaciones', 'val_estatus_caracterizacion', 'val_rmd_trazabilidad', 'val_caracterizacion_lista', 'val_caract_listado_excel',
@@ -18573,13 +18579,31 @@ async function maybeAutoStartTour() {
         // «Producción Estado» de SAP (28/11/2026, pedido de Carlos): dice si el RMD ya lo aprobaron el jefe y el gerente de
         // Producción. Llega con «Enviar a Status RMD» (script v1.109.0+): PENDIENTE (aún no se envía a Producción), ENVIADO
         // (en el flujo, falta el jefe o el gerente), APROBADO (aprobado por jefe y gerente) o RECHAZADO (devuelto).
-        const prodEstDe = (it) => String((it && it.v && it.v.prodEstado) || '').trim().toUpperCase();
+        const prodEstDe = (it) => {
+            const t = String((it && it.v && it.v.prodEstado) || '').trim().toUpperCase(), f = it && it.flujo;
+            // Rechazado (devuelto por el jefe o el gerente) aunque la columna de SAP no lo diga (04/12/2026, pedido de Carlos).
+            if (f && f.rech && !/RECHAZ/.test(t)) return t ? `${t} (RECHAZADO)` : 'RECHAZADO';
+            return t || (f && f.est ? String(f.est).toUpperCase() : '');
+        };
+        // Flujo de Producción de cada Ingresado (script v1.183.0+, «Enviar a Status RMD»): jefe, gerente, fecha de envío al jefe y,
+        // si Producción lo devolvió, fecha, quién y motivo. Clave planta|R<código>|<versión>.
+        function indiceFlujo(g) {
+            const m = new Map();
+            ((g && Array.isArray(g.items)) ? g.items : []).forEach((x) => {
+                if (!Array.isArray(x)) return;
+                const pl = StatusRmd.plantaDe(x[4]) || x[4], c = String(x[0] || '').trim(); if (!c) return;
+                const fe = (t) => { const d = t ? dayjs(t) : null; return d && d.isValid() ? d : null; };
+                const est = String(x[5] || '').trim();
+                m.set(`${pl}|R${c}|${Number(x[2]) || 0}`, { est, rech: /DEVUEL|RECHAZ/i.test(est), jefe: x[6] || '', ger: x[7] || '', fJefe: fe(x[8]), fRech: fe(x[9]), porRech: x[10] || '', motRech: x[11] || '' });
+            });
+            return m;
+        }
         function prodEstInfo(txt) {
             const t = String(txt || '').trim().toUpperCase();
             if (!t) return { cls: '', txt: '', por: '' };
+            if (/RECHAZ|DEVUEL/.test(t)) return { cls: 'rec', txt: t, por: 'Producción lo rechazó (jefe o gerente)' };
             if (/APROB/.test(t)) return { cls: 'apr', txt: t, por: 'Aprobado por el jefe y el gerente de Producción' };
             if (/ENVIAD/.test(t)) return { cls: 'env', txt: t, por: 'En el flujo de Producción: falta la aprobación del jefe o del gerente' };
-            if (/RECHAZ/.test(t)) return { cls: 'rec', txt: t, por: 'Producción lo rechazó (jefe o gerente)' };
             if (/PEND/.test(t)) return { cls: '', txt: t, por: 'Aún no se envía a Producción para su aprobación' };
             return { cls: '', txt: t, por: '' };
         }
@@ -18706,12 +18730,14 @@ async function maybeAutoStartTour() {
             if (!traz) { try { traz = await storeGet('val_rmd_trazabilidad'); } catch (err) { traz = null; } }
             const corte = hoy();
             const mesCierre = corte.startOf('month').subtract(1, 'day').format('YYYY-MM');
-            const [bk, prog, guardadas, cierre] = await Promise.all([
+            const [bk, prog, guardadas, cierre, flujoG] = await Promise.all([
                 Promise.resolve(StatusRmd._datosBacklogMes(filas, traz, corte, rmdPrecisoDatos)),
                 indicePrograma(),
                 storeGet(CLAVE_NOTAS).catch(() => null),
-                Promise.resolve(StatusRmd._cierreJefatura ? StatusRmd._cierreJefatura(mesCierre) : null).catch(() => null)
+                Promise.resolve(StatusRmd._cierreJefatura ? StatusRmd._cierreJefatura(mesCierre) : null).catch(() => null),
+                storeGet('val_flujo_produccion').catch(() => null)
             ]);
+            const flujoIdx = indiceFlujo(flujoG);
             notas = guardadas && typeof guardadas === 'object' && !Array.isArray(guardadas) ? guardadas : {};
             await leerCx();
             // Sección de SAP de cada RMD (llega con «Enviar a Status RMD» desde el 26/11/2026).
@@ -18743,7 +18769,8 @@ async function maybeAutoStartTour() {
                 return { k: claveDe(v), kSol, v, tipo: x.tipo, m: x.m, nuevo: x.m === bk.mes, etapa: et, fS: x.fS || null, base: base || null,
                     dias: base ? corte.diff(base, 'day') : null, porque: x.porque, prio: x.prio || '', prog: pr,
                     seccion: secc.get(`${v.planta}|R${String(v.codigo || '').trim()}|${v.version}`) || secc.get(`${v.planta}|S${String(v.sol || '').trim()}|${v.version}`) || '',
-                    ult: ultimaTraz(v, x.fS || null), cambio: null };
+                    ult: ultimaTraz(v, x.fS || null), cambio: null,
+                    flujo: v.codigo ? flujoIdx.get(`${v.planta}|R${String(v.codigo).trim()}|${Number(v.version) || 0}`) || null : null };
             });
             items.forEach((it) => { it.sug = sugerir(it); it.cc = CcBacklog.motivos(it.v, it.tipo); });
             await revisarCambiosDeEstado(items);
@@ -18889,7 +18916,9 @@ async function maybeAutoStartTour() {
         function htmlProdEst(it) {
             const pe = prodEstInfo(prodEstDe(it));
             if (!pe.txt) return `<span class="pie" title="${it.tipo === 'Ingresado' ? 'Llega de SAP con «Enviar a Status RMD» desde el portal' : 'Sin RMD ingresado: aún no pasa por Producción'}">—</span>`;
-            return `<span class="bkl-prod-est ${pe.cls}" title="${esc(pe.por || pe.txt)}">${esc(pe.txt)}</span>${pe.cls === 'env' || pe.cls === 'rec' ? `<span class="pie">${pe.cls === 'env' ? 'Falta jefe o gerente' : 'Devuelto por Producción'}</span>` : ''}`;
+            const f = it.flujo, jf = f && f.jefe ? `Jefe: ${f.jefe}${f.fJefe ? ` · enviado el ${fmt(f.fJefe)}` : ''}` : '';
+            const tit = [pe.por || pe.txt, jf, f && f.ger ? `Gerente: ${f.ger}` : '', f && f.rech && (f.fRech || f.porRech) ? `Rechazado${f.fRech ? ` el ${fmt(f.fRech)}` : ''}${f.porRech ? ` por ${f.porRech}` : ''}` : '', f && f.rech && f.motRech ? `Motivo: ${f.motRech}` : ''].filter(Boolean).join('\n');
+            return `<span class="bkl-prod-est ${pe.cls}" title="${esc(tit)}">${esc(pe.txt)}</span>${pe.cls === 'env' || pe.cls === 'rec' ? `<span class="pie">${pe.cls === 'env' ? 'Falta jefe o gerente' : 'Devuelto por Producción'}</span>` : ''}${jf ? `<span class="pie">${esc(jf)}</span>` : ''}`;
         }
         function htmlFila(x, i) {
             const it = x.it, v = it.v, n = notaDe(it), man = manual(it);
@@ -19396,7 +19425,11 @@ async function maybeAutoStartTour() {
         // ---------- Excel ----------
         // Excel con la misma estructura de la tabla (26/11/2026). Las columnas en verde (Fecha de compromiso, Estatus,
         // Responsable y Nota) se pueden editar en el Excel y volver a subir con «Importar Excel»; la columna Clave identifica cada RMD.
-        const CAB_XLS = ['Planta', 'Área', 'Descripción', 'Código del máster', 'Versión', 'Etapa', 'Estado', 'Producción Estado', 'Cambio de estado', 'Última fecha de trazabilidad (SAP)',
+        // Flujo de Producción (04/12/2026, pedido de Carlos): rechazados, jefe y fecha de envío al jefe, después de «Producción Estado».
+        const CAB_FLUJO = ['Jefe de Producción', 'Fecha de envío al jefe', 'Gerente de Producción', 'Rechazado el', 'Rechazado por', 'Motivo del rechazo'];
+        const flujoXls = (it, d) => { const f = it.flujo; if (!f) return ['', '', '', '', '', ''];
+            return [f.jefe, f.fJefe ? d(f.fJefe) : '', f.ger, f.rech && f.fRech ? d(f.fRech) : '', f.rech ? f.porRech : '', f.rech ? f.motRech : '']; };
+        const CAB_XLS = ['Planta', 'Área', 'Descripción', 'Código del máster', 'Versión', 'Etapa', 'Estado', 'Producción Estado', ...CAB_FLUJO, 'Cambio de estado', 'Última fecha de trazabilidad (SAP)',
             'Usuario de ingreso', 'Fecha de compromiso', 'Fecha de ingreso', 'Estatus', 'Responsable', 'Observación (de SAP)', 'Nota', 'Clave (no editar)'];
         const EDITABLES_XLS = ['Usuario de ingreso', 'Fecha de compromiso', 'Fecha de ingreso', 'Estatus', 'Responsable', 'Nota'];
         async function exportar() {
@@ -19407,7 +19440,7 @@ async function maybeAutoStartTour() {
             const d = (x) => (x && x.isValid && x.isValid() ? new Date(x.year(), x.month(), x.date()) : '');   // local: con UTC salía el día anterior
             const filas = lista.map((x) => {
                 const it = x.it, v = it.v, n = notaDe(it) || {}, cb = it.cambio;
-                return [PLANTA_NOMBRE[v.planta], it.seccion || '', v.desc || '', v.codigo || (v.sol ? `Solicitud ${v.sol}` : ''), v.version || '', it.etapa || '', String(v.estado || '').toUpperCase(), prodEstDe(it),
+                return [PLANTA_NOMBRE[v.planta], it.seccion || '', v.desc || '', v.codigo || (v.sol ? `Solicitud ${v.sol}` : ''), v.version || '', it.etapa || '', String(v.estado || '').toUpperCase(), prodEstDe(it), ...flujoXls(it, d),
                     cb ? `${cb.de} → ${cb.a} (${fmt(cb.f)})` : '', it.ult ? d(it.ult.f) : '', n.ui || '', n.c ? d(dayjs(n.c + 'T00:00:00')) : '', n.fi ? d(dayjs(n.fi + 'T00:00:00')) : '',
                     estatusProd(it), respProd(it), v.obs || '', n.t || '', it.k];
             });
@@ -19677,15 +19710,15 @@ async function maybeAutoStartTour() {
                     String(f.estado || '').toUpperCase(), String(f.produccionEstado || '').trim(), fe(f.fechaSolicitud), fe(f.fechaRegistro), f.usuarioRegistro || '', f.usuarioAutorizacion || '',
                     a.ui || '', a.c ? fe(a.c + 'T00:00:00') : '', a.fi ? fe(a.fi + 'T00:00:00') : '', a.o || f.observacion || '', a.n || '', fe(a.g)]; });
             // ---- Pendientes de hoy, sin complejidad (Carlos la ve recién al autorizar) ----
-            const cabP = ['Planta', 'Cuenta en el mes', 'Ingresó al seguimiento', 'Área', 'Descripción', 'Código del máster', 'Versión', 'Código de solicitud', 'Código por defecto', 'Etapa', 'Estado hoy en SAP', 'Producción Estado',
+            const cabP = ['Planta', 'Cuenta en el mes', 'Ingresó al seguimiento', 'Área', 'Descripción', 'Código del máster', 'Versión', 'Código de solicitud', 'Código por defecto', 'Etapa', 'Estado hoy en SAP', 'Producción Estado', ...CAB_FLUJO,
                 'Estatus', 'Responsable', 'Días pendiente', 'Usuario de ingreso', 'Fecha de compromiso', 'Fecha de ingreso', 'Observación (de SAP)', 'Nota'];
             const filasP = ordenarExcel(pends.filter((x) => !x.sint).map((x) => x.it)).map((y) => { const it = y.it, v = it.v, n = notaDe(it) || {}, px = pends.find((x) => x.it === it);
                 return [PLANTA_NOMBRE[v.planta], px.cuenta, feIso(px.ingreso), it.seccion || '', v.desc || '', v.codigo || '', v.version || '', v.sol || '', v.codDef || '', it.etapa || '',
-                    String(v.estado || '').toUpperCase(), prodEstDe(it), estatusProd(it), respProd(it), it.dias === null ? '' : it.dias, n.ui || '', n.c ? fe(n.c + 'T00:00:00') : '', n.fi ? fe(n.fi + 'T00:00:00') : '', v.obs || '', n.t || '']; });
+                    String(v.estado || '').toUpperCase(), prodEstDe(it), ...flujoXls(it, fe), estatusProd(it), respProd(it), it.dias === null ? '' : it.dias, n.ui || '', n.c ? fe(n.c + 'T00:00:00') : '', n.fi ? fe(n.fi + 'T00:00:00') : '', v.obs || '', n.t || '']; });
             // Mes cerrado: los que estaban pendientes al cierre y se autorizaron después (se ven como autorizados en la lista verde).
             pends.filter((x) => x.sint).forEach((x) => { const a = x.sint;
                 filasP.push([PLANTA_NOMBRE[a.p] || a.p, x.cuenta, feIso(x.ingreso), a.sec || '', a.d || '', a.cod || '', a.ver || '', a.sol || '', '', a.et || '',
-                    `AUTORIZADO EL ${dayjs(a.fa).format('DD/MM/YYYY')}`, '', '', '', '', a.ui || '', '', '', a.o || '', a.n || '']); });
+                    `AUTORIZADO EL ${dayjs(a.fa).format('DD/MM/YYYY')}`, '', ...CAB_FLUJO.map(() => ''), '', '', '', a.ui || '', '', '', a.o || '', a.n || '']); });
             const hojaLista = (cabL, fs, color) => {
                 const w = XLSX.utils.aoa_to_sheet([cabL, ...fs], { cellDates: true });
                 cabecera(w, 0, cabL.length, color); fechas(w, fs, 1);
