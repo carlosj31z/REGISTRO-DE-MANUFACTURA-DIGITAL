@@ -19534,7 +19534,7 @@ async function maybeAutoStartTour() {
         // medida que llegan). Lo autorizado de cada uno baja su propio pendiente; lo pendiente al cierre entra como backlog del mes
         // siguiente. Complejidad solo de lo autorizado.
         // Cuadro nuevo (Excel «SEGUIMIENTO BACKLOG» de Carlos, 02/12/2026): solo días hábiles (lunes a viernes sin feriados nacionales de
-        // Perú); lo autorizado en sábado, domingo o feriado se suma al día hábil más cercano del mismo mes (empate: el siguiente).
+        // Perú); lo autorizado en sábado, domingo o feriado se suma al siguiente día hábil (si el mes ya no tiene otro, al último hábil del mes).
         // Meta por día hábil: 8 del backlog y 1 de solicitudes del mes. % Avance del mes = autorizados ÷ meta del mes (suma de metas).
         const SEG_BK = 'Backlog', SEG_MES = 'Solicitud del mes';
         const SEG_META_BK = 8, SEG_META_SOL = 1;
@@ -19587,14 +19587,15 @@ async function maybeAutoStartTour() {
             auts.forEach((a) => { a.diaReal = a.dia; a.dia = alDiaHabil(a.dia, dias); });
             return { mes0, mesFin, mesIni, mesFinIso, hoyIso, fd, PL, auts, pends, dias, cerrado };
         }
-        // Día hábil del cuadro para un día de autorización: el mismo si es hábil; si no, el hábil más cercano del mismo mes
-        // (sábado → viernes, domingo → lunes; si hay empate, el siguiente).
+        // Día hábil del cuadro para un día de autorización: el mismo si es hábil; si no, el SIGUIENTE día hábil (regla de Carlos,
+        // 07/12/2026: lo autorizado en sábado, domingo o feriado de Perú se suma al siguiente día laborable más próximo; antes el
+        // sábado iba al viernes). Si el mes ya no tiene otro día hábil (p. ej. sábado 31), va al último hábil del mes para que no
+        // salga del cuadro de su mes.
         function alDiaHabil(d, dias) {
             if (!d || !dias.length || dias.includes(d)) return d;
-            let ant = null, sig = null;
-            dias.forEach((h) => { if (h < d) ant = h; else if (h > d && !sig) sig = h; });
-            if (!ant || !sig) return ant || sig;
-            return dayjs(d).diff(dayjs(ant), 'day') < dayjs(sig).diff(dayjs(d), 'day') ? ant : sig;
+            const sig = dias.find((h) => h > d);
+            if (sig) return sig;
+            return [...dias].reverse().find((h) => h < d) || d;
         }
         // Filas del cuadro (solo valores), en el orden del Excel de Carlos. tipo: 'bk' / 'sol' (autorizados de una planta), 'tot'
         // (total del día), 'meta', 'dif' (autorizados − meta del día), 'acu' (backlog + solicitudes del día), 'cx' (complejidad de lo
@@ -19626,7 +19627,7 @@ async function maybeAutoStartTour() {
             });
             return { filas, dias, visible, metaMes };
         }
-        const SEG_NOTA = 'Solo días hábiles (lunes a viernes sin feriados de Perú). Lo autorizado en sábado, domingo o feriado se suma al día hábil más cercano (sábado → viernes, domingo → lunes; empate → el siguiente). % Avance del mes = Total mes ÷ meta del mes.';
+        const SEG_NOTA = 'Solo días hábiles (lunes a viernes sin feriados de Perú). Lo autorizado en sábado, domingo o feriado se suma al siguiente día hábil (si el mes ya no tiene otro, al último hábil del mes). % Avance del mes = Total mes ÷ meta del mes.';
         const SEG_LETRA = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
         function htmlSeguimiento() {
             if (!modelo || modelo.vacio) return '';
@@ -19784,7 +19785,7 @@ async function maybeAutoStartTour() {
             const mesAntTxt = MES_N[mes0.subtract(1, 'month').month()].toLowerCase();
             const guia = XLSX.utils.aoa_to_sheet([['Cómo leer este Excel'], [],
                 [`Hoja «${nombreHoja}»: el mismo cuadro del final de la pestaña BACKLOG. Autorizados por día: Backlog (venía de antes de ${MES_N[mes0.month()].toLowerCase()}) y Solicitudes del mes (llegaron en el mes), por planta.`],
-                ['Solo días hábiles: lunes a viernes sin feriados nacionales de Perú. Lo autorizado en sábado, domingo o feriado se suma al día hábil más cercano del mismo mes (sábado → viernes, domingo → lunes; si hay empate, el siguiente). La hoja Autorizados trae las dos fechas.'],
+                ['Solo días hábiles: lunes a viernes sin feriados nacionales de Perú. Lo autorizado en sábado, domingo o feriado se suma al siguiente día hábil (si el mes ya no tiene otro, al último día hábil del mes). La hoja Autorizados trae las dos fechas.'],
                 [`Meta diaria: ${SEG_META_BK} del backlog y ${SEG_META_SOL} de solicitudes del mes. Diferencia = autorizados del día − meta (verde = adelantados, rojo = atrasados). La meta de cada día se puede cambiar en la celda.`],
                 ['Acumulado = backlog + solicitudes del día. Total mes = suma de la fila. % Avance del mes = Total mes ÷ suma de la meta del mes.'],
                 ['Cambio masivo = NO COMPLEJO (C0.5 y C1.0); Cambio complejo = COMPLEJO (más de C1.0). Solo de lo autorizado; lo cambiado a mano en Status RMD manda.'],
