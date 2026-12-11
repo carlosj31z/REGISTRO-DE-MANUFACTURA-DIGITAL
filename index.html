@@ -13407,6 +13407,8 @@ async function maybeAutoStartTour() {
         // una versión nueva sin solicitud propia la Fecha Solicitud de la solicitud original del master (MUCOVIT v2, registrada el
         // 10/12/2026, trae la del 17/07/2025 de la v1). Esa fecha es heredada: no es de esta versión. Se toma como heredada si no es
         // posterior al registro de la versión anterior, o si la versión no tiene número de solicitud y repite la de la anterior.
+        // Desde cuándo rige (Carlos, 11/12/2026): los autorizados hasta el 10/12 ya se reportaron a gerencia y no cambian.
+        const SOL_PROPIA_DESDE = dayjs('2026-12-11T00:00:00');
         function fechaSolicitudPropia(v, ant) {
             const f = v && v.fSol;
             if (!f || !f.isValid || !f.isValid()) return null;
@@ -17557,7 +17559,9 @@ async function maybeAutoStartTour() {
             const cuentaAutorizado = (v, mesAut) => {
                 const ant = anteriorDe(v), fS = ant ? suspDe(ant) : null;
                 // 03/12/2026 (pedido de Carlos): solicitado en un mes anterior → del backlog, aunque se registrara en el mes.
-                const fSolV = fechaSolicitudPropia(v, ant);   // 11/12/2026: una Fecha Solicitud heredada de la versión anterior no cuenta
+                // 11/12/2026: una Fecha Solicitud heredada de la versión anterior no cuenta, pero solo para lo autorizado desde el 11/12
+                // (Carlos: «lo que reportamos a gerencia hasta ayer debe quedar así»): lo autorizado antes sigue con la regla anterior.
+                const fSolV = v.fAut && v.fAut.isBefore(SOL_PROPIA_DESDE) ? (v.fSol && v.fSol.isValid && v.fSol.isValid() ? v.fSol : null) : fechaSolicitudPropia(v, ant);
                 if (fSolV && mesDe(fSolV) < mesAut && !(v.fReg && mesDe(v.fReg) < mesAut))
                     return { ant, fS, cuenta: 'Backlog', regla: 'Regla 2', porque: `Se solicitó el ${dd(fSolV)}, en un mes anterior (se registró el ${dd(v.fReg)}): autorizado del backlog.` };
                 if (v.fReg && mesDe(v.fReg) < mesAut) return { ant, fS, cuenta: 'Backlog', regla: 'Regla 2', porque: `Se registró el ${dd(v.fReg)}, en un mes anterior: autorizado del backlog.` };
