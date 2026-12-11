@@ -2231,23 +2231,15 @@
             </div>
         </div>
 
-        <!-- Gráficos de Distribución -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 section-spacing">
+        <!-- Gráficos de Distribución (11/12/2026: se quitó la dona «Comparativa de Carga entre Secciones (%)», que repetía los mismos
+             productos por área de esta barra; el % sale al pasar el mouse por cada barra) -->
+        <div class="grid grid-cols-1 gap-5 section-spacing">
             <div class="card p-4 md:p-5 opacity-0" id="cardAreaDistribution">
                 <div class="h-[280px] md:h-[300px] w-full">
                     <canvas id="chartAreaDistribution"></canvas>
                 </div>
             </div>
 
-            <div class="card p-4 md:p-5 opacity-0" id="pieChartCard">
-                <h2 class="font-semibold text-slate-200 mb-4 text-sm flex items-center gap-2">
-                    <svg class="h-4 w-4 text-amber-400" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.8"/><path d="M12 3.5v4.7M16 13.5l4 2.6"/></svg>
-                    Comparativa de Carga entre Secciones (%)
-                </h2>
-                <div class="h-[280px] md:h-[300px] w-full">
-                    <canvas id="chartPie3D"></canvas>
-                </div>
-            </div>
         </div>
 
         <!-- Tendencia de producción por día -->
@@ -2559,7 +2551,6 @@
                 <div class="sts-grupo" role="group" aria-labelledby="stsGrpDatos">
                     <span class="sts-grupo-lbl" id="stsGrpDatos">Datos</span>
                     <div class="sts-grupo-btns">
-                        <button type="button" class="sts-btn" id="stsBtnRecalcular" onclick="StatusRmd.actualizar()" title="Vuelve a calcular la pestaña con los datos guardados y el periodo elegido"><span>Recalcular</span></button>
                         <button type="button" class="sts-btn" id="stsBtnListadoCaract" onclick="StatusRmd.traerListadoCaract()" title="Trae de SharePoint el Excel CARACTERIZACIÓN LISTADO (hojas PLA1 y PLA2): de ahí sale la Ruta 2 y sus láminas del PowerPoint"><span>Traer Excel de caracterización</span></button>
                     </div>
                 </div>
@@ -2599,10 +2590,6 @@
                     </div>
                 </div>
                 <div class="bkl-acciones">
-                    <button type="button" class="sts-btn" onclick="BacklogRmd.actualizar()" title="Vuelve a calcular con los datos guardados"><span>Recalcular</span></button>
-                    <button type="button" class="sts-btn" onclick="RetiroVb.cargarForecast()" title="Forecast de demanda de Supply (FC CONS MIF) para la hoja RETIRO VB del Excel: lotes de los RMD Fase 2">
-                        <span>Cargar forecast</span>
-                    </button>
                     <button type="button" class="sts-btn sts-btn-primario" onclick="BacklogRmd.exportar()" title="Descarga la lista (con los filtros de ahora) y las notas en Excel">
                         <span>Exportar Excel</span>
                     </button>
@@ -2716,11 +2703,14 @@
         #tab-backlog .bkl-seg button + button { border-left:1px solid var(--field-border); }
         #tab-backlog .bkl-seg button[aria-pressed="true"] { background:var(--nav-pill-bg); color:var(--app-text); font-weight:600; }
         #tab-backlog .bkl-campo { font:inherit; font-size:12.5px; height:34px; padding:0 10px; border-radius:9px; border:1px solid var(--field-border); background:var(--field-bg); color:var(--field-text); }
-        #tab-backlog .bkl-buscar { flex:1 1 200px; min-width:160px; }
+        #tab-backlog .bkl-buscar { flex:1 1 100%; width:100%; min-width:0; height:42px; font-size:14px; padding:0 14px; }
         #tab-backlog .bkl-toggle { font:inherit; font-size:12px; height:34px; padding:0 11px; border-radius:999px; border:1px solid var(--field-border); background:transparent; color:var(--slate-300); cursor:pointer; white-space:nowrap; }
         #tab-backlog .bkl-toggle[aria-pressed="true"] { border-color:var(--accent); background:rgba(var(--accent-rgb) / .14); color:var(--app-text); font-weight:600; }
         #tab-backlog .bkl-seg button:focus-visible, #tab-backlog .bkl-campo:focus-visible, #tab-backlog .bkl-toggle:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; }
         #tab-backlog .bkl-conteo { font-size:12px; color:var(--slate-400); margin:0 0 8px; }
+        #tab-backlog .bkl-no-esta { font-size:12.5px; color:var(--app-text); margin:0 0 10px; padding:10px 14px; border-radius:10px; border:1px solid rgba(var(--info-rgb) / .45); background:rgba(var(--info-rgb) / .08); }
+        #tab-backlog .bkl-no-esta p { margin:0 0 4px; font-weight:600; }
+        #tab-backlog .bkl-no-esta ul { margin:0; padding-left:18px; }
         #tab-backlog .bkl-conteo button { font:inherit; color:var(--accent); background:none; border:0; padding:0; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
 
         /* Etiquetas adhesivas */
@@ -11520,7 +11510,7 @@ const TOUR_STEPS = [
     { tab: 'rmd', selector: '#alertsListRMD', title: 'Fechas Críticas', text: 'Lista priorizada de órdenes por urgencia: vencidas primero, luego las más próximas a vencer.' },
 
     // ---- Pestaña Indicadores (antes Status RMD) ----
-    { tab: 'status', selector: '#tab-status .sts-card', title: 'Indicadores', text: 'Los indicadores de RMD de Programa y Caracterizaciones por planta, como el PowerPoint del status: solicitados, backlog y autorizados del mes (del mes y del backlog), y los pendientes por etapa y responsable. Arriba, los botones van por grupo: Datos (Recalcular, Traer Excel de caracterización), Descargar Excel (Detalle de los números, Backlog del mes) y Descargar PowerPoint (Status RMD, Para jefatura, Seguimiento de V°B°).' },
+    { tab: 'status', selector: '#tab-status .sts-card', title: 'Indicadores', text: 'Los indicadores de RMD de Programa y Caracterizaciones por planta, como el PowerPoint del status: solicitados, backlog y autorizados del mes (del mes y del backlog), y los pendientes por etapa y responsable. Arriba, los botones van por grupo: Datos (Traer Excel de caracterización; la pestaña se recalcula sola al entrar, al cambiar el periodo y cuando llegan datos nuevos), Descargar Excel (Detalle de los números, Backlog del mes) y Descargar PowerPoint (Status RMD, Para jefatura, Seguimiento de V°B°).' },
     { tab: 'backlog', selector: '#tab-backlog .bkl-card', title: 'Backlog', text: 'Los RMD que siguen pendientes (Ingresados, Solicitudes y Suspendidos sin versión nueva), con la etiqueta NUEVO para lo que entró este mes y PROGRAMA DE PRODUCCIÓN para lo que Producción necesita. Etiquetas BACKLOG y NUEVO; lo del Programa de producción va agrupado. Cada pendiente lleva su Estatus (como en Producción), una nota y se puede autorizar a mano.' },
 
     // ---- Pestaña Acuerdos ----
@@ -17410,15 +17400,33 @@ async function maybeAutoStartTour() {
             // (y, a igual versión, la registrada después) entre Autorizado, Ingresado y Suspendido.
             const ULT = new Set([...ES_REGISTRADO, 'INACTIVO']);
             const linajeDe = new Map(), regMs = new Map();
-            ((precisos && precisos.filas) || []).forEach((f) => { const c = String(f[0] || '').trim(), l = String(f[1] || '').trim(); if (c && l) linajeDe.set(c, l); if (c && Number.isFinite(f[9])) regMs.set(c, f[9]); });
+            // 11/12/2026 (caso 2202609647): SAP repite el mismo código de RMD en masters distintos (la v2 MUCOVIT CRM TUB10g CJA x1 MG
+            // Ingresada y la v4 BUCOXIDINA 0.05% ... FCO300mL). Antes el nodo del master era planta + código, así que las dos versiones
+            // quedaban en un solo master, la v4 «ganaba» y la v2 Ingresada desaparecía de los pendientes. Ahora cada versión es su propio
+            // nodo (código + versión + descripción) y el linaje / la hora de registro se toman de la fila del mismo código y versión.
+            const normD = (d) => String(d || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase().replace(/\s+/g, ' ');
+            const precPorCod = new Map();
+            ((precisos && precisos.filas) || []).forEach((f) => { const c = String(f[0] || '').trim(); if (!c) return; if (!precPorCod.has(c)) precPorCod.set(c, []); precPorCod.get(c).push(f); });
+            const precDe = (v) => { const fs = precPorCod.get(String(v.codigo || '').trim()) || [];
+                const okV = (f) => f[2] === undefined || f[2] === null || f[2] === '' || Number(f[2]) === Number(v.version);
+                const okD = (f) => !f[7] || !v.desc || normD(f[7]) === normD(v.desc);
+                return fs.find((f) => okV(f) && okD(f)) || null; };
+            versiones.forEach((v) => { const f = v.codigo ? precDe(v) : null; if (!f) return; const l = String(f[1] || '').trim(); if (l) linajeDe.set(v, l); if (Number.isFinite(f[9])) regMs.set(v, f[9]); });
             const padre = new Map(), raiz = (k) => { let r = k; while (padre.get(r) !== r) r = padre.get(r); let c = k; while (c !== r) { const nx = padre.get(c); padre.set(c, r); c = nx; } return r; };
             const unirUF = (a, b) => { [a, b].forEach((k) => { if (!padre.has(k)) padre.set(k, k); }); const ra = raiz(a), rb = raiz(b); if (ra !== rb) padre.set(ra < rb ? rb : ra, ra < rb ? ra : rb); };
-            const nodoV = (v) => `${v.planta}|c:${String(v.codigo || `S${v.sol}`).trim()}`;
+            const nodoV = (v) => { const c = String(v.codigo || `S${v.sol}`).trim(); return esRepetido(v) ? `${v.planta}|c:${c}|v${v.version}|${normD(v.desc)}` : `${v.planta}|c:${c}`; };
             // Desde el script v1.135.4 el linaje llega como «M:<código>» = el master tal como lo arma el portal (linaje, versión
             // anterior, descripción + planta + área + etapa): entonces se agrupa solo por él y el Resumen cuadra exacto con el Excel.
             const conMaster = [...linajeDe.values()].some((l) => l.startsWith('M:'));
+            // Códigos repetidos en SAP (cualquier estado, también Cancelados): el mismo código con otra versión o descripción. Para
+            // ellos no se usa el linaje que manda el script (lo arma por código, así que a 2202609647 MUCOVIT le tocó el M:19099 de
+            // BUCOXIDINA): se agrupan por descripción + planta + etapa.
+            const repetidos = new Set(); { const vistoC = new Map(); const ver = (c, k) => { if (!c) return; if (vistoC.has(c) && vistoC.get(c) !== k) repetidos.add(c); else if (!vistoC.has(c)) vistoC.set(c, k); };
+                filas.forEach((f) => ver(String(f.codigo || '').trim(), `${Number(f.version) || 0}|${normD(f.descripcion)}`));
+                ((precisos && precisos.filas) || []).forEach((f) => ver(String(f[0] || '').trim(), `${Number(f[2]) || 0}|${normD(f[7])}`)); }
+            const esRepetido = (v) => !!v.codigo && repetidos.has(String(v.codigo).trim());
             versiones.forEach((v) => {
-                const c = nodoV(v), l = v.codigo && linajeDe.get(String(v.codigo).trim()); unirUF(c, c);
+                const c = nodoV(v), l = esRepetido(v) ? '' : linajeDe.get(v); unirUF(c, c);
                 // 23/11/2026 (pedido de Carlos, «que cuadre con el portal»): el master del portal («M:<código>») une versiones de
                 // distintas plantas y etapas (versión principal / versión anterior): se une sin la planta, como allí.
                 if (l) unirUF(c, conMaster && l.startsWith('M:') ? `L|${l}` : `${v.planta}|c:${l}`);
@@ -17428,7 +17436,7 @@ async function maybeAutoStartTour() {
             versiones.forEach((v) => { if (!ULT.has(v.estado)) return; const k = raiz(nodoV(v)); if (!masters.has(k)) masters.set(k, []); masters.get(k).push(v); });
             const ultimas = new Set();
             // A igual versión, la registrada después (con la hora de los datos de SAP, como el portal).
-            const msReg = (v) => regMs.get(String(v.codigo || '').trim()) || (v.fReg ? v.fReg.valueOf() : 0);
+            const msReg = (v) => regMs.get(v) || (v.fReg ? v.fReg.valueOf() : 0);
             masters.forEach((vs) => { vs.sort((a, b) => (b.version - a.version) || (msReg(b) - msReg(a))); ultimas.add(vs[0]); });
             const esUltima = (v) => ultimas.has(v);
             // 23/11/2026 (pedido de Carlos, «que cuadre con el portal»): como «Última versión de cada master» (casilla «Quitar los que ya
@@ -17443,7 +17451,29 @@ async function maybeAutoStartTour() {
             const reemplazados = [];
             // Ingresados pendientes: solo la última versión de su master (pedido de Carlos, 16/11/2026), para que backlog + mes
             // vigente sumen lo mismo que los Ingresados del Resumen y de la hoja «Última versión» del portal.
-            for (let i = pend.length - 1; i >= 0; i--) if (pend[i].tipo === 'Ingresado' && !esUltima(pend[i].v)) pend.splice(i, 1);
+            // 11/12/2026 (Carlos: «por qué no detecta como pendiente este RMD 2202609647 si lo tengo como Ingresado en el portal»): un
+            // Ingresado que no era la última versión de su master salía de la lista sin aviso. Solo sale si en su master hay una versión
+            // MÁS ALTA Autorizada o Ingresada (ya lo reemplazó algo vigente). Si la que «gana» está Suspendida o Inactiva, o es de la
+            // misma versión (otro master con la misma descripción), el Ingresado sigue siendo trabajo por autorizar: queda pendiente y
+            // el Suspendido que reemplaza sale de los pendientes (cuenta uno, no los dos). Lo que sale queda en fueraIng con el porqué.
+            const masterDe = (v) => masters.get(raiz(nodoV(v))) || [];
+            const fueraIng = [], reempIng = new Map();
+            const txtV = (w) => `${w.codigo ? `RMD ${w.codigo}` : `Solicitud ${w.sol || ''}`} v${w.version} (${String(w.estado || '').toLowerCase()})`;
+            for (let i = pend.length - 1; i >= 0; i--) {
+                const x = pend[i];
+                if (x.tipo !== 'Ingresado' || esUltima(x.v)) continue;
+                const gana = masterDe(x.v)[0];
+                // Solo si la que gana es del mismo producto (misma descripción o misma etapa): un master que junta productos distintos
+                // (p. ej. MUCOVIT ACONDICIONADO con BUCOXIDINA ENVASE por un código repetido) no tapa al Ingresado.
+                const mismoProd = gana && (normD(gana.desc) === normD(x.v.desc) || etapaDe(gana) === etapaDe(x.v));
+                if (gana && mismoProd && gana.version > x.v.version && (gana.estado === 'AUTORIZADO' || gana.estado === 'INGRESADO')) {
+                    fueraIng.push({ v: x.v, gana, motivo: `No es la última versión de su master: ya existe ${txtV(gana)}.` });
+                    pend.splice(i, 1);
+                    continue;
+                }
+                if (gana && (gana.estado === 'SUSPENDIDO' || gana.estado === 'INACTIVO') && !reempIng.has(gana)) reempIng.set(gana, x.v);
+                x.porque = `${x.porque} Ojo: en SAP su master también tiene ${gana ? txtV(gana) : 'otra versión'}; este Ingresado es lo que falta autorizar.`;
+            }
             // Suspendidos de hoy en SAP (sin los INACTIVO), última versión y sin otra versión nueva ya iniciada.
             const susp = [], omitidos = [];
             versiones.forEach((v) => {
@@ -17453,6 +17483,8 @@ async function maybeAutoStartTour() {
                 // Pedido de Carlos (16/11/2026, «así debería cuadrar»): los Suspendidos del backlog + mes vigente son los mismos del
                 // cuadro por planta (última versión de cada master), aunque ya tengan una solicitud nueva abierta.
                 if (esUltima(v)) {
+                    const ri = reempIng.get(v);
+                    if (ri) { omitidos.push({ v, nueva: ri }); return; }
                     const r = reemplazoDe(v);
                     if (r) { reemplazados.push({ v, por: r }); return; }
                     const m = fS ? mesDe(fS) : 'sin fecha', d = decision(v);
@@ -17560,7 +17592,24 @@ async function maybeAutoStartTour() {
             ['P1', 'P2'].forEach((pl) => { resumen[pl].INACTIVO = [...ultimas].filter((v) => v.planta === pl && v.estado === 'INACTIVO').length; });
             // Autorizados al corte (los que suma la tarjeta RMD AUTORIZADOS): última versión de cada master hoy Autorizada.
             const autCorte = [...ultimas].filter((v) => v.estado === 'AUTORIZADO' && resumen[v.planta]);
-            return { corte, mes, pend, susp, aut, dec, resumen, omitidos, susNoPend, autCorte, reemplazados, inactMes, cuentaRmd };
+            // Por qué una versión de SAP no está en los pendientes (11/12/2026): lo muestra la búsqueda del BACKLOG cuando se busca un
+            // código que no sale en la lista, para que un caso así se vea al momento y no se pierda.
+            const enPend = new Set(pend.map((x) => x.v));
+            const porQueNo = (v) => {
+                if (enPend.has(v)) return '';
+                const est = String(v.estado || '');
+                if (est === 'AUTORIZADO') return 'Está Autorizado en SAP: no es pendiente.';
+                const fi = fueraIng.find((o) => o.v === v); if (fi) return fi.motivo;
+                const om = omitidos.find((o) => o.v === v); if (om) return `Tiene la versión nueva ${txtV(om.nueva)}: cuenta esa, no las dos.`;
+                const re = reemplazados.find((o) => o.v === v); if (re) return `Está reemplazado por otro master del mismo material, etapa y planta: ${txtV(re.por)} (como en «Última versión» del portal).`;
+                if (est === 'INACTIVO' || esInactivo(v)) return 'Está INACTIVO: no cuenta como pendiente.';
+                if (est === 'INGRESADO' && !v.fReg) return 'Los datos de SAP no traen su fecha de registro: vuelve a hacer «Enviar a Status RMD» desde el portal.';
+                if (est === 'INGRESADO' && v.fReg && v.fReg.isAfter(fin)) return `Se registró el ${dd(v.fReg)}, después del corte.`;
+                if (est === 'SOLICITADO' && !(v.fSol || v.fReg)) return 'Los datos de SAP no traen su fecha de solicitud.';
+                if (!esUltima(v)) { const g = masterDe(v)[0]; return g ? `No es la última versión de su master: la última es ${txtV(g)}.` : 'No es la última versión de su master.'; }
+                return 'No entra en los pendientes con las reglas de hoy.';
+            };
+            return { corte, mes, pend, susp, aut, dec, resumen, omitidos, susNoPend, autCorte, reemplazados, inactMes, cuentaRmd, versiones, fueraIng, porQueNo };
         }
         const NOMBRE_PLANTA_BK = { P1: 'ATE', P2: 'LIMA' };
         const SUGERENCIA_BK = { A: 'ACTUALIZAR', R: 'REVISAR', P: 'PASAR A INACTIVO', N: 'NO CONSIDERAR' };
@@ -18457,7 +18506,7 @@ async function maybeAutoStartTour() {
         let abierto = '';           // clave del pendiente con la nota abierta
         let recargaTimer = null;
         const grupos = { prog: false, manual: false };   // (ya sin grupos plegables desde el 26/11/2026)
-        const vista = { planta: '', desc: '', usuario: '', comp: '', cambio: '', area: '', sap: '', prod: '', etapa: '', resp: '', conNota: '', tipo: '', nuevo: false, arrastre: false, programa: false, sinNota: false, vencidos: false, estado: '', cc: '', q: '', orden: 'excel', mostrar: POR_PAGINA };
+        const vista = { planta: '', desc: '', usuario: '', comp: '', cambio: '', area: '', sap: '', prod: '', etapa: '', resp: '', conNota: '', obs: '', tipo: '', nuevo: false, arrastre: false, programa: false, sinNota: false, vencidos: false, estado: '', cc: '', q: '', orden: 'excel', mostrar: POR_PAGINA };
         let ccAbierto = true;      // tabla de CC pendientes desplegada
 
         const esc = (t) => String(t === null || t === undefined ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -18885,7 +18934,8 @@ async function maybeAutoStartTour() {
                 });
                 if (notasCambiadas) await storeSet(CLAVE_NOTAS, notas);
             } catch (err) { console.warn('Backlog: no se pudo guardar los autorizados acumulados', err); }
-            return { corte, mes: bk.mes, items, aut: bk.aut, inact: bk.inactMes || [], cierre: cierre && cierre.pend ? cierre : null, sinRmdProg: prog.sinRmd, progError: prog.error || '' };
+            return { corte, mes: bk.mes, items, aut: bk.aut, inact: bk.inactMes || [], cierre: cierre && cierre.pend ? cierre : null, sinRmdProg: prog.sinRmd, progError: prog.error || '',
+                versiones: bk.versiones || [], porQueNo: bk.porQueNo || null, generado: (rmdPrecisoDatos && rmdPrecisoDatos.generado) || null };
         }
 
         // ---------- Filtros ----------
@@ -18894,6 +18944,14 @@ async function maybeAutoStartTour() {
         const compDe = (n) => { const c = n && n.c ? dayjs(n.c + 'T00:00:00') : null; return !c || !c.isValid() ? 'sin' : c.isBefore(hoy()) ? 'vencido' : 'con'; };
         const descDe = (it) => it.v.desc || (it.prog && it.prog.producto) || SIN_DATO;
         const en = (campo, val) => { const l = valoresDe(campo); return !l.length || l.includes(val); };
+        // Palabras buscadas: sin tildes, en mayúsculas y con un solo espacio entre palabras (vista.q guarda lo escrito tal cual).
+        const sinTildeMay = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+        // Palabras clave de la Observación de SAP (11/12/2026, pedido de Carlos: «filtrar las observaciones por palabras claves»):
+        // palabras de 3 letras o más (sin artículos ni preposiciones), los códigos de fase (F1, F2, F2R…) y CC / NC / DES. Los
+        // códigos largos tipo «20261125NC-2-C1.0-FI1.0-FA1.0-F2» se parten en sus trozos.
+        const OBS_VACIAS = new Set(['LOS', 'LAS', 'DEL', 'CON', 'POR', 'PARA', 'QUE', 'UNA', 'UNO', 'SUS', 'SEGUN', 'COMO', 'ESTE', 'ESTA', 'ESTOS', 'ESTAS', 'SIN', 'MAS', 'SON', 'LOTE', 'ENTRE', 'SOBRE', 'HASTA', 'DESDE', 'CADA', 'TODO', 'TODOS', 'TODAS', 'PERO', 'TAMBIEN', 'AL', 'EL', 'LA', 'DE', 'EN', 'Y']);
+        const palabrasObs = (obs) => [...new Set(sinTildeMay(obs).split(/[^A-Z0-9]+/).filter((w) => (w.length >= 3 && /^[A-Z]+$/.test(w) && !OBS_VACIAS.has(w)) || /^F\d+R?$/.test(w) || w === 'CC' || w === 'NC'))];
+        const qBusq = () => sinTildeMay(vista.q).trim().replace(/\s+/g, ' ');
         // Filtro «Cambio de estado» (Carlos, 26/11/2026): con alerta sin ver, o cambió hace poco (aunque ya se marcó Visto).
         function cambioCumple(it, x) {
             const uc = it.ucambio, dias = uc && uc.f && uc.f.isValid() ? dayjs().startOf('day').diff(uc.f.startOf('day'), 'day') : null;
@@ -18925,8 +18983,9 @@ async function maybeAutoStartTour() {
             if (!en('etapa', it.etapa || SIN_DATO)) return false;
             if (!en('resp', respProd(it) || SIN_DATO)) return false;
             if (!en('conNota', n && n.t ? 'con' : 'sin')) return false;
-            if (vista.q) {
-                const q = vista.q.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
+            if (valoresDe('obs').length) { const ws = new Set(palabrasObs(it.v.obs)); if (!valoresDe('obs').some((w) => (w === SIN_DATO ? !ws.size : ws.has(w)))) return false; }
+            if (qBusq()) {
+                const q = qBusq();
                 const t = [it.v.desc, it.v.codigo, it.v.sol, it.v.codDef, it.etapa, it.seccion, it.v.obs, it.v.prodEstado, n && n.t, n && n.a, it.prog && it.prog.producto, ...(it.cc || []).filter(CcBacklog.esCc)].join(' ').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
                 if (!q.split(/\s+/).every((p) => t.includes(p))) return false;
             }
@@ -18950,17 +19009,26 @@ async function maybeAutoStartTour() {
                 ${dato(pend.length - conEst, 'sin estatus elegido', 'sinNota')}${venc ? dato(venc, 'compromisos vencidos', 'vencidos', 'venc') : ''}
             </div>`;
         }
+        // Buscar un código que no sale en la lista (11/12/2026): dice qué tiene SAP de ese RMD o solicitud y por qué no es pendiente,
+        // o que no llegó con la última sincronización. Solo con números de 7 cifras o más (códigos de RMD o de solicitud).
+        function htmlNoEsta(filtrados) {
+            const cods = qBusq().split(' ').filter((p) => /^\d{7,}$/.test(p));
+            if (!cods.length || !modelo) return '';
+            const enLista = new Set(filtrados.flatMap((it) => [String(it.v.codigo || '').trim(), String(it.v.sol || '').trim()]).filter(Boolean));
+            const sync = modelo.generado ? dayjs(modelo.generado).format('DD/MM/YYYY HH:mm') : '';
+            const filas = cods.filter((c) => !enLista.has(c)).map((c) => {
+                const vs = (modelo.versiones || []).filter((v) => String(v.codigo || '').trim() === c || String(v.sol || '').trim() === c);
+                if (!vs.length) return `<li><b>${esc(c)}</b>: no está en los datos de SAP de la última sincronización${sync ? ` (${esc(sync)})` : ''}. Si en el portal ya existe, haz «Enviar a Status RMD» desde el portal.</li>`;
+                return vs.map((v) => `<li><b>${v.codigo ? `RMD ${esc(v.codigo)}` : `Solicitud ${esc(v.sol)}`} v${esc(v.version)}</b> · ${esc(v.desc || '')} · ${esc(PLANTA_NOMBRE[v.planta] || v.planta || '')} · ${esc(v.etapa || '')} · en SAP: <b>${esc(v.estado)}</b>. ${esc((modelo.porQueNo && modelo.porQueNo(v)) || '')}</li>`).join('');
+            }).join('');
+            return filas ? `<div class="bkl-no-esta" role="note"><p>Por qué no está en la lista:</p><ul>${filas}</ul></div>` : '';
+        }
         function htmlFiltros() {
             const seg = (campo, valor, txt) => `<button type="button" data-bkl-set="${campo}" data-valor="${valor}" aria-pressed="${vista[campo] === valor}">${txt}</button>`;
             const tog = (campo, txt) => `<button type="button" class="bkl-toggle" data-bkl-toggle="${campo}" aria-pressed="${!!vista[campo]}">${txt}</button>`;
             return `<div class="bkl-filtros" role="group" aria-label="Filtros del backlog">
-                ${tog('arrastre', 'Backlog')}${tog('nuevo', 'Solicitud del mes')}${tog('programa', 'Programa de producción')}${tog('sinNota', 'Sin estatus elegido')}
                 ${vista.cc ? `<button type="button" class="bkl-toggle" data-bkl-cc-ver="${esc(vista.cc)}" aria-pressed="true" title="Clic: quitar este filtro">Motivo: ${esc(ccNombre(vista.cc))} (quitar)</button>` : ''}
-                <select class="bkl-campo" data-bkl-select="orden" aria-label="Orden">
-                    <option value="excel"${vista.orden !== 'prio' ? ' selected' : ''}>Orden: como el Excel de sustento</option>
-                    <option value="prio"${vista.orden === 'prio' ? ' selected' : ''}>Orden: por prioridad</option>
-                </select>
-                <input type="search" class="bkl-campo bkl-buscar" data-bkl-buscar placeholder="Buscar producto, código, observación o nota" value="${esc(vista.q)}" aria-label="Buscar">
+                <input type="search" class="bkl-campo bkl-buscar" data-bkl-buscar placeholder="Buscar por producto, código de RMD o de material, solicitud, observación o nota (varias palabras: deben estar todas)" value="${esc(vista.q)}" aria-label="Buscar" autocomplete="off" spellcheck="false">
             </div>`;
         }
         // Fila de la tabla (26/11/2026, estructura pedida por Carlos): PLANTA · DESCRIPCION · SECCION · ESTADO · ULTIMA FECHA DE
@@ -19023,7 +19091,7 @@ async function maybeAutoStartTour() {
         }
         function listaAutorizados() {
             return Object.entries(autAcum).map(([k, a]) => ({ k, ...a }))
-                .filter((a) => en('planta', a.p) && (!autDesde || (a.fa && dayjs(a.fa).format('YYYY-MM-DD') >= autDesde)) && (!vista.q || [a.d, a.cod, a.sol, a.et, a.sec, a.o, a.n].join(' ').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().includes(vista.q.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase())))
+                .filter((a) => en('planta', a.p) && (!autDesde || (a.fa && dayjs(a.fa).format('YYYY-MM-DD') >= autDesde)) && (!qBusq() || ((t) => qBusq().split(' ').every((p) => t.includes(p)))([a.d, a.cod, a.sol, a.et, a.sec, a.o, a.n].join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase())))
                 .sort((a, b) => String(b.fa || '').localeCompare(String(a.fa || '')))
                 .map((a) => Object.assign(a, { cx: cxDeAut(a) }));
         }
@@ -19067,18 +19135,22 @@ async function maybeAutoStartTour() {
                 ${sel('usuario', 'Usuario de ingreso', unicos((it) => String(uiDe(it)).trim().toUpperCase() || SIN_DATO).map(id))}
                 ${sel('comp', 'Fecha de compromiso', [['con', 'Con fecha'], ['vencido', 'Vencida'], ['sin', 'Sin fecha']])}
                 ${sel('cambio', 'Cambio de estado', [['alerta', 'Con alerta (sin ver)'], ['hoy', 'Cambió hoy'], ['7', 'Cambió en los últimos 7 días'], ['30', 'Cambió en los últimos 30 días'], ['sin', 'Sin cambios registrados']])}
-                ${sel('sap', 'Estado', unicos((it) => String(it.v.estado || '').toUpperCase()).filter(Boolean).map(id))}
+                ${sel('sap', 'Estado', [...new Set(['INGRESADO', 'SOLICITADO', 'SUSPENDIDO', ...unicos((it) => String(it.v.estado || '').toUpperCase()).filter(Boolean)])].filter((x) => items.some((it) => String(it.v.estado || '').toUpperCase() === x)).map(id))}
                 ${sel('prod', 'Producción Estado', unicos((it) => prodEstDe(it) || SIN_DATO).map(id))}
                 ${sel('etapa', 'Etapa', unicos((it) => it.etapa || SIN_DATO).map(id))}
                 ${sel('estado', 'Estatus', [...ESTATUS_ETAPA_OPCIONES.map(id), [SIN_ESTATUS, 'Sin estatus']])}
                 ${sel('resp', 'Responsable', unicos((it) => respProd(it) || SIN_DATO).map(id))}
                 ${sel('conNota', 'Nota', [['con', 'Con nota'], ['sin', 'Sin nota']])}
+                ${(() => { const cuenta = new Map(); let sinObs = 0; items.forEach((it) => { const ws = palabrasObs(it.v.obs); if (!ws.length) sinObs++; ws.forEach((w) => cuenta.set(w, (cuenta.get(w) || 0) + 1)); });
+                    valoresDe('obs').forEach((w) => { if (w !== SIN_DATO && !cuenta.has(w)) cuenta.set(w, 0); });
+                    const ops = [...cuenta].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es')).map(([w, n]) => [w, `${w} (${n})`]);
+                    return sel('obs', 'Palabra clave de la observación', sinObs ? ops.concat([[SIN_DATO, `Sin observación (${sinObs})`]]) : ops); })()}
             </div>`;
         }
         function htmlTabla(vis) {
             const th = (txt, campo, cls) => `<th${cls ? ` class="${cls}"` : ''}${campo ? ` data-filtro="bklF-${campo}"` : ''}>${txt}</th>`;
             return `<div class="bkl-tabla-scroll"><table class="bkl-tabla">
-                <thead><tr>${th('Planta', 'planta')}${th('Área', 'area')}${th('Descripción', 'desc')}${th('Etapa', 'etapa')}${th('Estado', 'cambio,bklF-sap', 'est-sap')}${th('Producción Estado', 'prod', 'prod-est')}${th('Usuario de ingreso · Fecha de compromiso · Fecha de ingreso', 'usuario,bklF-comp', 'ingreso')}${th('Estatus', 'estado')}${th('Responsable', 'resp')}${th('Observación (de SAP)')}${th('Nota', 'conNota', 'nota')}</tr></thead>
+                <thead><tr>${th('Planta', 'planta')}${th('Área', 'area')}${th('Descripción', 'desc')}${th('Etapa', 'etapa')}${th('Estado', 'sap,bklF-cambio', 'est-sap')}${th('Producción Estado', 'prod', 'prod-est')}${th('Usuario de ingreso · Fecha de compromiso · Fecha de ingreso', 'usuario,bklF-comp', 'ingreso')}${th('Estatus', 'estado')}${th('Responsable', 'resp')}${th('Observación (de SAP)', 'obs')}${th('Nota', 'conNota', 'nota')}</tr></thead>
                 <tbody>${vis.map((x, i) => htmlFila(x, i)).join('')}</tbody></table></div>`;
         }
         function htmlNota(it) {
@@ -19223,20 +19295,22 @@ async function maybeAutoStartTour() {
             const orden = vista.orden === 'prio' ? ordenar(filtrados) : ordenarExcel(filtrados), vis = orden.slice(0, vista.mostrar);
             const nPl = (l, p) => l.filter((it) => it.v.planta === p).length, nBk = filtrados.filter((it) => !it.nuevo).length;
             const man = pendTodos.filter(manual).length;
-            const hayFiltro = valoresDe('planta').length || valoresDe('desc').length || valoresDe('usuario').length || valoresDe('comp').length || valoresDe('cambio').length || valoresDe('area').length || valoresDe('sap').length || valoresDe('prod').length || valoresDe('etapa').length || valoresDe('resp').length || valoresDe('conNota').length || valoresDe('estado').length || vista.tipo || vista.nuevo || vista.arrastre || vista.programa || vista.sinNota || vista.vencidos || vista.estado || vista.cc || vista.q;
+            const hayFiltro = valoresDe('planta').length || valoresDe('desc').length || valoresDe('usuario').length || valoresDe('comp').length || valoresDe('cambio').length || valoresDe('area').length || valoresDe('sap').length || valoresDe('prod').length || valoresDe('etapa').length || valoresDe('resp').length || valoresDe('conNota').length || valoresDe('obs').length || valoresDe('estado').length || vista.tipo || vista.nuevo || vista.arrastre || vista.programa || vista.sinNota || vista.vencidos || vista.estado || vista.cc || qBusq();
             const foco = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-bkl-buscar]');
+            const selIni = foco ? document.activeElement.selectionStart : null, selFin = foco ? document.activeElement.selectionEnd : null;
             const sinRmd = modelo.sinRmdProg.P1 + modelo.sinRmdProg.P2;
             cont.innerHTML = `
                 ${htmlSelectsCabecera(pendTodos)}<datalist id="bklUsuarios">${[...new Set([...nombres(), ...pendTodos.map((it) => String(uiDe(it)).trim()).filter(Boolean)])].map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
                 ${htmlFranja(pendTodos)}
                 ${htmlFiltros()}
-                <p class="bkl-conteo">${hayFiltro ? `Con estos filtros: ${plural(filtrados.length, 'pendiente', 'pendientes')} (ATE ${nPl(filtrados, 'P1')} · LIMA ${nPl(filtrados, 'P2')} · ${nBk} del backlog + ${filtrados.length - nBk} del mes)` : 'Todos los pendientes'}${man ? ` · ${plural(man, 'autorizado a mano (en SAP sigue pendiente)', 'autorizados a mano (en SAP siguen pendientes)')}` : ''}${hayFiltro ? ` · <button type="button" data-bkl-limpiar>Quitar filtros</button>` : ''} · ${vista.orden === 'prio' ? 'orden: compromisos vencidos, bloqueados, Ingresado, Solicitado, Suspendido, más antiguo' : 'orden: planta, backlog y luego mes, Ingresado, Solicitado, Suspendido, descripción'}</p>
+                ${hayFiltro ? `<p class="bkl-conteo">Con estos filtros: ${plural(filtrados.length, 'pendiente', 'pendientes')} (ATE ${nPl(filtrados, 'P1')} · LIMA ${nPl(filtrados, 'P2')} · ${nBk} del backlog + ${filtrados.length - nBk} del mes)${man ? ` · ${plural(man, 'autorizado a mano (en SAP sigue pendiente)', 'autorizados a mano (en SAP siguen pendientes)')}` : ''} · <button type="button" data-bkl-limpiar>Quitar filtros</button></p>` : ''}
+                ${htmlNoEsta(filtrados)}
                 ${htmlTabla(vis)}${vis.length ? '' : '<p class="bkl-vacio">Nada con estos filtros.</p>'}
                 ${orden.length > vis.length ? `<div class="bkl-mas"><button type="button" class="sts-btn" data-bkl-mas>Ver ${Math.min(POR_PAGINA, orden.length - vis.length)} más (quedan ${orden.length - vis.length})</button></div>` : ''}
                 ${sinRmd ? `<p class="bkl-leer">${plural(sinRmd, 'etapa del Programa de producción no tiene', 'etapas del Programa de producción no tienen')} RMD en SAP (ver Producción): no están en esta lista.</p>` : ''}
                 ${htmlAutorizados()}
                 ${htmlSeguimiento()}`;
-            if (foco) { const b = cont.querySelector('[data-bkl-buscar]'); if (b) { b.focus(); b.setSelectionRange(b.value.length, b.value.length); } }
+            if (foco) { const b = cont.querySelector('[data-bkl-buscar]'); if (b) { b.focus(); const L = b.value.length; b.setSelectionRange(Math.min(selIni ?? L, L), Math.min(selFin ?? L, L)); } }
         }
 
         // ---------- Guardar ----------
@@ -19351,7 +19425,7 @@ async function maybeAutoStartTour() {
 
         // ---------- Eventos ----------
         let buscarTimer = null;
-        const limpiarFiltros = () => Object.assign(vista, { planta: '', desc: '', usuario: '', comp: '', cambio: '', area: '', sap: '', prod: '', etapa: '', resp: '', conNota: '', tipo: '', nuevo: false, arrastre: false, programa: false, sinNota: false, vencidos: false, estado: '', cc: '', q: '', mostrar: POR_PAGINA });
+        const limpiarFiltros = () => Object.assign(vista, { planta: '', desc: '', usuario: '', comp: '', cambio: '', area: '', sap: '', prod: '', etapa: '', resp: '', conNota: '', obs: '', tipo: '', nuevo: false, arrastre: false, programa: false, sinNota: false, vencidos: false, estado: '', cc: '', q: '', mostrar: POR_PAGINA });
         // Nota única por RMD (26/11/2026): siempre visible en la fila y se guarda sola (al dejar de escribir o al salir del cuadro).
         const notaTimers = new Map();
         const escribiendoNota = () => notaTimers.size > 0 || !!(document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-bkl-nota-auto]'));
@@ -19437,7 +19511,13 @@ async function maybeAutoStartTour() {
                     clearTimeout(notaTimers.get(k)); notaTimers.set(k, setTimeout(() => guardarNotaAuto(ta), 900));
                     return;
                 }
-                if (ev.target.matches('[data-bkl-buscar]')) { clearTimeout(buscarTimer); const v = ev.target.value; buscarTimer = setTimeout(() => { vista.q = v.trim(); vista.mostrar = POR_PAGINA; pintar(); }, 250); return; }
+                if (ev.target.matches('[data-bkl-buscar]')) {
+                    // 11/12/2026 (Carlos: «al escribir no deja o dificulta poner espacios»): antes se guardaba el texto recortado y al
+                    // repintar el cuadro perdía el espacio final y el cursor saltaba al final. Ahora el texto queda tal cual y solo se
+                    // repinta cuando cambian las palabras buscadas (un espacio solo no repinta).
+                    const antes = qBusq(); vista.q = ev.target.value;
+                    if (qBusq() === antes) return;
+                    clearTimeout(buscarTimer); buscarTimer = setTimeout(() => { vista.mostrar = POR_PAGINA; pintar(); }, 300); return; }
                 const caja = ev.target.closest('[data-bkl-nota]');
                 if (caja && ev.target.matches('[data-bkl-campo="t"]')) detectar(caja);
             });
