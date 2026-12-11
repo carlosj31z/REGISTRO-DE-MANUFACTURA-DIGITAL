@@ -14,9 +14,8 @@
     <!-- Aplica el tema guardado ANTES de que el navegador pinte nada, para
          evitar el parpadeo de "oscuro por un instante, luego claro" al
          recargar con el tema claro activo. Usa una caché local rápida
-         (localStorage) porque la fuente de verdad real (Supabase) tarda un
-         round-trip de red; en cuanto esa respuesta llegue más adelante en la
-         carga, se reconcilia si hubiera diferencia entre dispositivos. -->
+         (localStorage). Desde el 11/12/2026 el tema es de cada navegador: ya no
+         se guarda en Supabase (antes, al cambiarlo, cambiaba para todos). -->
     <script>
         try {
             if (localStorage.getItem('app_theme_cache') === 'light') {
@@ -55,7 +54,6 @@
 
     <!-- GSAP & ScrollTrigger -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js" defer></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/ScrollTrigger.min.js" defer></script>
 
     <!-- html2canvas (para copiar gráficos + resumen como imagen) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
@@ -211,9 +209,9 @@
         body {
             font-family: 'Inter', sans-serif;
             background-color: var(--app-bg);
-            background-image: radial-gradient(circle at 50% 0%, var(--app-bg-glow) 0%, var(--app-bg) 70%);
+            /* El degradado del fondo vive en #ambient-bg (capa fija): con «background-attachment: fixed» en el body el
+               navegador volvía a pintar TODA la pantalla en cada cuadro del desplazamiento (11/12/2026). */
             color: var(--app-text);
-            background-attachment: fixed;
             overflow-x: hidden;
             padding-left: max(0.75rem, env(safe-area-inset-left));
             padding-right: max(0.75rem, env(safe-area-inset-right));
@@ -351,6 +349,8 @@
             z-index: -1;
             pointer-events: none;
             overflow: hidden;
+            /* mismo degradado que antes tenía el body, en una capa fija propia que no se repinta al desplazarse */
+            background-image: radial-gradient(circle at 50% 0%, var(--app-bg-glow) 0%, var(--app-bg) 70%);
         }
 
         /* Orbe de brillo desactivado: seguía al mouse por toda la pantalla
@@ -899,7 +899,9 @@
         .etapa-estatus-select--alerta {
             border-color: rgb(var(--danger-rgb) / 0.75);
             box-shadow: 0 0 0 1px rgb(var(--danger-rgb) / 0.25);
-            animation: etapaAlertaPulse 1.8s ease-in-out infinite;
+            /* 3 latidos y queda fijo en rojo: con «infinite» cada select en alerta obligaba a recalcular estilos en cada
+               cuadro (con muchas filas pendientes era lo que más pesaba al desplazarse, 11/12/2026). */
+            animation: etapaAlertaPulse 1.8s ease-in-out 3;
         }
         @keyframes etapaAlertaPulse {
             0%, 100% { box-shadow: 0 0 0 1px rgb(var(--danger-rgb) / 0.25); }
@@ -1470,7 +1472,7 @@
                 0 24px 48px -14px rgba(0, 0, 0, 0.5),
                 0 0 0 1px rgb(var(--danger-rgb) / 0.08),
                 0 0 40px -12px rgb(var(--danger-rgb) / 0.22);
-            animation: forecastGlowPulse 2.6s ease-in-out infinite;
+            animation: forecastGlowPulse 2.6s ease-in-out 3; /* 3 pulsos al entrar (antes sin fin: repintaba la tarjeta en cada cuadro) */
         }
         @keyframes forecastGlowPulse {
             0%, 100% {
@@ -3139,8 +3141,9 @@
                     renderAreaDistributionChart(); renderPie3DChart(); renderTrendChartProd();
                 }
             } catch (e) { /* un gráfico que falle no debe bloquear el cambio de tema */ }
-            try { localStorage.setItem('app_theme_cache', nuevo); } catch (e) { /* best effort */ }
-            try { await storeSet('app_theme', nuevo); } catch (e) { /* ya quedó en la caché local */ }
+            // El tema es de cada navegador (pedido de Carlos 11/12/2026): antes se guardaba también en Supabase
+            // ('app_theme') y al cambiarlo una persona se cambiaba para todos. Ahora solo queda en este navegador.
+            try { localStorage.setItem('app_theme_cache', nuevo); } catch (e) { /* sin localStorage: dura hasta recargar */ }
         }
         window.alternarTema = alternarTema;
 
@@ -4711,10 +4714,9 @@ alter publication supabase_realtime add table public.rmd_dashboard_kv;`;
                 switchTab(liEl.getAttribute('data-tab'));
             };
 
-            const activeLi = items[gooeyActiveIndex];
-            if (activeLi) {
-                setTimeout(() => updatePillPosition(activeLi, false), 100);
-            }
+            // Se toma la pestaña activa al momento de posicionar (no al iniciar): si ya se abrió la última pestaña
+            // del usuario, la píldora debe quedar sobre esa y no sobre Producción.
+            setTimeout(() => { const activeLi = items[gooeyActiveIndex]; if (activeLi) updatePillPosition(activeLi, false); }, 100);
             items.forEach((li, index) => {
                 li.addEventListener('click', () => handleNavClick(index, li));
                 li.addEventListener('keydown', (e) => {
@@ -4791,11 +4793,25 @@ alter publication supabase_realtime add table public.rmd_dashboard_kv;`;
 const TAB_TO_GOOEY_INDEX = { produccion: 0, status: 1, backlog: 2, caract: 3, forecast: 4, rmd: 5, acuerdos: 6 };
 let gooeyActiveIndex = 0; // arranca en "produccion" (pestaña activa por defecto), el primer <li> del nav
 
+        // Última pestaña de cada persona (pedido de Carlos 11/12/2026): se recuerda en ESTE navegador (localStorage, no
+        // Supabase) y al abrir la página se vuelve a ella. Si no hay ninguna guardada, o ya no existe/está oculta, Producción.
+        const CLAVE_ULTIMA_PESTANA = 'status_rmd_ultima_pestana';
+        function recordarPestana(tab) { try { localStorage.setItem(CLAVE_ULTIMA_PESTANA, tab); } catch (e) { /* sin localStorage */ } }
+        function pestanaGuardada() {
+            let tab = null;
+            try { tab = localStorage.getItem(CLAVE_ULTIMA_PESTANA); } catch (e) { return null; }
+            if (!tab || !TAB_ORDER.includes(tab) || !document.getElementById(`tab-${tab}`)) return null;
+            const li = document.querySelector(`#gooeyNavList li[data-tab="${tab}"]`);
+            if (!li || li.style.display === 'none') return null;
+            return tab;
+        }
+
         function switchTab(tab) {
             if (currentTab === tab) return;
             const previousTab = currentTab;
             const direction = TAB_ORDER.indexOf(tab) > TAB_ORDER.indexOf(previousTab) ? 1 : -1;
             currentTab = tab;
+            recordarPestana(tab);
             const outgoing = document.querySelector('.tab-content.active');
             const incoming = document.getElementById(`tab-${tab}`);
 
@@ -11760,23 +11776,9 @@ async function maybeAutoStartTour() {
             actualizarBadgeHistorial();
             actualizarIndicadorSupabase();
             iniciarSupabaseRealtime();
-            // Reconciliar el tema con lo guardado en Supabase: si otro
-            // dispositivo lo cambió, se refleja aquí también. La caché local
-            // (localStorage) ya evitó el flash visual mientras esto llegaba.
-            (async () => {
-                try {
-                    const temaGuardado = await storeGet('app_theme');
-                    if (temaGuardado && temaGuardado !== currentAppTheme) {
-                        aplicarTema(temaGuardado, false);
-                        try { localStorage.setItem('app_theme_cache', temaGuardado); } catch (e) { /* best effort */ }
-                    } else {
-                        // Asegura que el switch visual quede sincronizado incluso
-                        // si no hubo que cambiar nada.
-                        const toggle = document.getElementById('themeToggleSwitch');
-                        if (toggle) toggle.classList.toggle('is-light', currentAppTheme === 'light');
-                    }
-                } catch (e) { /* se queda con el tema de la caché local */ }
-            })();
+            // El tema ya no se toma de Supabase (era el mismo para todos): cada navegador usa el suyo (localStorage,
+            // aplicado al inicio del <head>). Solo se sincroniza el interruptor.
+            { const toggle = document.getElementById('themeToggleSwitch'); if (toggle) toggle.classList.toggle('is-light', currentAppTheme === 'light'); }
             // loadRMData (módulo OP sin RMD) y loadValidacionData (Base de
             // Datos + RMD Autorizados) son independientes entre sí, así que se
             // lanzan en paralelo. loadProdData sí necesita que
@@ -11790,6 +11792,8 @@ async function maybeAutoStartTour() {
             // Con los datos principales ya pintados, se prepara el motor del
             // árbol de materiales en segundo plano (ver precalentarMotorArbolLocal).
             precalentarMotorArbolLocal();
+            // Con los datos ya cargados (y aún tapado por el loader) se abre la última pestaña que usó esta persona.
+            { const tabInicial = pestanaGuardada(); if (tabInicial && tabInicial !== currentTab) { try { tourSwitchTab(tabInicial); } catch (e) { console.warn('No se pudo abrir la última pestaña:', e); } } }
             initReactiveBackground();
             initTiltCards();
 
@@ -20977,12 +20981,23 @@ async function maybeAutoStartTour() {
             const n = tab.querySelectorAll('tr.fila-de-grupo-aut').length;
             return n ? String(n) : '';
         }
-        function actualizar() {
-            pendiente = false;
+        // Rendimiento (11/12/2026): antes TODO esto corría en cada cuadro del desplazamiento (buscar filas en tablas de
+        // miles de filas, getComputedStyle de los contenedores y contar autorizados) y era lo que más pesaba al bajar por
+        // la página. Ahora la búsqueda (buscar) corre al hacer clic, al redimensionar y cada segundo; al desplazarse solo
+        // se miden dos rectángulos.
+        let textoBajar = '', htmlBtn = '', buscarPendiente = true;
+        function buscar() {
             pestana = document.querySelector('.tab-content.active');
             const sel = pestana && DESTINO[pestana.id];
             destino = sel ? Array.from(pestana.querySelectorAll(sel)).find(visibleEnPagina) || null : null;
             caja = destino ? cajaDe(destino) : null;
+            const n = destino ? cuantos(pestana, destino) : '';
+            textoBajar = `Ir a Autorizados${n ? `<span class="n">(${n})</span>` : ''}`;
+        }
+        function actualizar() {
+            pendiente = false;
+            if (buscarPendiente || (destino && !destino.isConnected) || !pestana || !pestana.classList.contains('active')) buscar();
+            buscarPendiente = false;
             let nuevo = '';
             if (destino) {
                 const top = destino.getBoundingClientRect().top;
@@ -20992,12 +21007,10 @@ async function maybeAutoStartTour() {
                 else if (top < Math.max(r.top, 0) - 40) nuevo = 'subir';
             }
             if (nuevo === 'bajar') {
-                const n = cuantos(pestana, destino);
-                const html = `Ir a Autorizados${n ? `<span class="n">(${n})</span>` : ''}`;
-                if (btn.innerHTML !== html) btn.innerHTML = html;
+                if (htmlBtn !== textoBajar) { btn.innerHTML = textoBajar; htmlBtn = textoBajar; }
                 btn.title = 'Bajar a los autorizados sin desplazarte por todos los pendientes';
             } else if (nuevo === 'subir' && modo !== 'subir') {
-                btn.textContent = 'Volver a pendientes';
+                btn.textContent = 'Volver a pendientes'; htmlBtn = '';
                 btn.title = 'Subir al inicio de esta pestaña';
             }
             if (nuevo !== modo) {
@@ -21006,7 +21019,9 @@ async function maybeAutoStartTour() {
                 btn.classList.toggle('arriba', modo === 'subir');
             }
         }
-        const pedir = () => { if (!pendiente) { pendiente = true; requestAnimationFrame(actualizar); } };
+        // pedir(): revisión completa (busca de nuevo los autorizados); alDesplazar(): solo vuelve a medir.
+        const pedir = () => { buscarPendiente = true; if (!pendiente) { pendiente = true; requestAnimationFrame(actualizar); } };
+        const alDesplazar = () => { if (!pendiente) { pendiente = true; requestAnimationFrame(actualizar); } };
         const MARGEN = 90;
         function verCaja() {
             // El recuadro de la tabla debe quedar a la vista en la página.
@@ -21014,7 +21029,7 @@ async function maybeAutoStartTour() {
             if (r.top < 0 || r.top > window.innerHeight * 0.5) window.scrollTo({ top: Math.max(0, r.top + window.scrollY - MARGEN), behavior: 'smooth' });
         }
         btn.addEventListener('click', () => {
-            actualizar();
+            buscarPendiente = true; actualizar();
             if (modo === 'bajar' && destino) {
                 if (caja) {
                     const y = destino.getBoundingClientRect().top - caja.getBoundingClientRect().top + caja.scrollTop - altoCabecera(destino);
@@ -21029,7 +21044,7 @@ async function maybeAutoStartTour() {
             }
             setTimeout(pedir, 700);
         });
-        window.addEventListener('scroll', pedir, { passive: true, capture: true });
+        window.addEventListener('scroll', alDesplazar, { passive: true, capture: true });
         window.addEventListener('resize', pedir, { passive: true });
         document.addEventListener('click', () => setTimeout(pedir, 60), true);
         // Las tablas se repintan solas (carga de SAP, filtros, sincronización): se revisa cada segundo, es barato.
