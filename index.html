@@ -13403,6 +13403,17 @@ async function maybeAutoStartTour() {
         // cuenta como versión registrada (como antes, cuando estaba Suspendida) y como INACTIVO (esInactivo), nunca como pendiente.
         const ES_REGISTRADO_O_INACTIVO = new Set([...ES_REGISTRADO, 'INACTIVO']);
         // Fechas de la Trazabilidad de una versión: { susp: ms de su última suspensión, aut: [ms de cada autorización] }.
+        // 11/12/2026 (Carlos: «por qué 2202609647 cuenta como backlog si la versión anterior se suspendió este mes»): SAP copia en
+        // una versión nueva sin solicitud propia la Fecha Solicitud de la solicitud original del master (MUCOVIT v2, registrada el
+        // 10/12/2026, trae la del 17/07/2025 de la v1). Esa fecha es heredada: no es de esta versión. Se toma como heredada si no es
+        // posterior al registro de la versión anterior, o si la versión no tiene número de solicitud y repite la de la anterior.
+        function fechaSolicitudPropia(v, ant) {
+            const f = v && v.fSol;
+            if (!f || !f.isValid || !f.isValid()) return null;
+            if (ant && ant.fReg && ant.fReg.isValid && ant.fReg.isValid() && !f.isAfter(ant.fReg, 'day')) return null;
+            if (ant && !String(v.sol || '').trim() && ant.fSol && ant.fSol.isValid && ant.fSol.isValid() && f.isSame(ant.fSol, 'day')) return null;
+            return f;
+        }
         function fechasTrazabilidad(v, traz) {
             const etapa = mapEtapaAFija(normalizeEtapa(v.etapa || ''));
             const t = traz && traz.items && etapa ? traz.items[`${v.codigo || ''}|${v.sol || ''}|${v.version}|${etapa}`] : null;
@@ -13506,6 +13517,13 @@ async function maybeAutoStartTour() {
                     v.grupos = [v.codDef ? `${v.planta}|C:${v.codDef}|${etapa}` : '', v.desc ? `${v.planta}|D:${String(v.desc).trim().toUpperCase().replace(/\s+/g, ' ')}|${etapa}` : ''].filter(Boolean);
                     v.grupos.forEach((g) => { if (!grupos.has(g)) grupos.set(g, []); grupos.get(g).push(v); });
                 }
+            });
+            // Fecha Solicitud heredada de la versión anterior (fechaSolicitudPropia): no adelanta el inicio del pendiente.
+            Object.values(vers).forEach((v) => {
+                if (!v.fSol || !v.grupos || ES_SOLICITUD_ABIERTA.has(v.estado)) return;
+                const ant = [...new Set(v.grupos.flatMap((g) => grupos.get(g) || []))]
+                    .filter((w) => w !== v && ES_REGISTRADO_O_INACTIVO.has(w.estado) && w.version < v.version).sort((a, b) => b.version - a.version)[0];
+                if (ant && !fechaSolicitudPropia(v, ant)) v.inicio = v.fIng || v.fReg || v.inicio;
             });
             const fTraz = (v) => (v.trazF === undefined ? (v.trazF = fechasTrazabilidad(v, traz)) : v.trazF);
             Object.values(vers).forEach((v) => {
@@ -17382,10 +17400,12 @@ async function maybeAutoStartTour() {
                 // aunque se haya registrado en el mes y su versión anterior siga Autorizada (p. ej. MENTHOLATUM NF 2202609600,
                 // solicitado el 20/11 e ingresado el 03/12): manda la fecha más antigua entre la solicitud y el registro.
                 if (esIng && !v.fReg) return;
-                const solAntes = esIng && v.fSol && v.fSol.isValid && v.fSol.isValid() && v.fSol.isBefore(v.fReg);
-                const base = esSol ? (v.fSol || v.fReg) : solAntes ? v.fSol : v.fReg, que = esSol || solAntes ? 'solicitud' : 'registro';
-                if (!base || (esIng ? v.fReg : base).isAfter(fin)) return;
+                // 11/12/2026: solo la Fecha Solicitud propia de esta versión (una heredada de la anterior no cuenta, fechaSolicitudPropia).
                 const ant = anteriorDe(v), sigue = ant && ant.estado === 'SUSPENDIDO', fS = ant ? suspDe(ant) : null;
+                const fSolV = esIng ? fechaSolicitudPropia(v, ant) : v.fSol;
+                const solAntes = esIng && fSolV && fSolV.isBefore(v.fReg);
+                const base = esSol ? (v.fSol || v.fReg) : solAntes ? fSolV : v.fReg, que = esSol || solAntes ? 'solicitud' : 'registro';
+                if (!base || (esIng ? v.fReg : base).isAfter(fin)) return;
                 let m = mesDe(base), porque;
                 if (sigue && (!fS || mesDe(fS) < m)) { m = fS ? mesDe(fS) : 'antes de 2026'; porque = fS ? `Su versión anterior sigue suspendida desde el ${dd(fS)}, antes del mes de ${que}: cuenta en el mes de esa suspensión.` : 'Su versión anterior sigue suspendida desde antes de 2026: cuenta en meses anteriores.'; }
                 else if (sigue) porque = `Su versión anterior se suspendió el ${dd(fS)}, el mismo mes de ${que}: cuenta en el mes de ${que}.`;
@@ -17537,8 +17557,9 @@ async function maybeAutoStartTour() {
             const cuentaAutorizado = (v, mesAut) => {
                 const ant = anteriorDe(v), fS = ant ? suspDe(ant) : null;
                 // 03/12/2026 (pedido de Carlos): solicitado en un mes anterior → del backlog, aunque se registrara en el mes.
-                if (v.fSol && v.fSol.isValid && v.fSol.isValid() && mesDe(v.fSol) < mesAut && !(v.fReg && mesDe(v.fReg) < mesAut))
-                    return { ant, fS, cuenta: 'Backlog', regla: 'Regla 2', porque: `Se solicitó el ${dd(v.fSol)}, en un mes anterior (se registró el ${dd(v.fReg)}): autorizado del backlog.` };
+                const fSolV = fechaSolicitudPropia(v, ant);   // 11/12/2026: una Fecha Solicitud heredada de la versión anterior no cuenta
+                if (fSolV && mesDe(fSolV) < mesAut && !(v.fReg && mesDe(v.fReg) < mesAut))
+                    return { ant, fS, cuenta: 'Backlog', regla: 'Regla 2', porque: `Se solicitó el ${dd(fSolV)}, en un mes anterior (se registró el ${dd(v.fReg)}): autorizado del backlog.` };
                 if (v.fReg && mesDe(v.fReg) < mesAut) return { ant, fS, cuenta: 'Backlog', regla: 'Regla 2', porque: `Se registró el ${dd(v.fReg)}, en un mes anterior: autorizado del backlog.` };
                 if (ant && ant.estado === 'SUSPENDIDO' && (!fS || mesDe(fS) < mesAut)) return { ant, fS, cuenta: 'Backlog', regla: 'Regla 1', porque: `Se registró en el mes, pero su versión anterior se suspendió ${fS ? `el ${dd(fS)}` : 'antes de 2026'}: autorizado del backlog.` };
                 return { ant, fS, cuenta: 'Solicitados del mes', regla: 'Regla 3', porque: ant ? 'Se registró en el mes y su versión anterior se suspendió ese mismo mes: autorizado de una solicitud nueva.' : 'Se registró en el mes (master nuevo): autorizado de una solicitud nueva.' };
