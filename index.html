@@ -17400,15 +17400,33 @@ async function maybeAutoStartTour() {
             // (y, a igual versión, la registrada después) entre Autorizado, Ingresado y Suspendido.
             const ULT = new Set([...ES_REGISTRADO, 'INACTIVO']);
             const linajeDe = new Map(), regMs = new Map();
-            ((precisos && precisos.filas) || []).forEach((f) => { const c = String(f[0] || '').trim(), l = String(f[1] || '').trim(); if (c && l) linajeDe.set(c, l); if (c && Number.isFinite(f[9])) regMs.set(c, f[9]); });
+            // 11/12/2026 (caso 2202609647): SAP repite el mismo código de RMD en masters distintos (la v2 MUCOVIT CRM TUB10g CJA x1 MG
+            // Ingresada y la v4 BUCOXIDINA 0.05% ... FCO300mL). Antes el nodo del master era planta + código, así que las dos versiones
+            // quedaban en un solo master, la v4 «ganaba» y la v2 Ingresada desaparecía de los pendientes. Ahora cada versión es su propio
+            // nodo (código + versión + descripción) y el linaje / la hora de registro se toman de la fila del mismo código y versión.
+            const normD = (d) => String(d || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase().replace(/\s+/g, ' ');
+            const precPorCod = new Map();
+            ((precisos && precisos.filas) || []).forEach((f) => { const c = String(f[0] || '').trim(); if (!c) return; if (!precPorCod.has(c)) precPorCod.set(c, []); precPorCod.get(c).push(f); });
+            const precDe = (v) => { const fs = precPorCod.get(String(v.codigo || '').trim()) || [];
+                const okV = (f) => f[2] === undefined || f[2] === null || f[2] === '' || Number(f[2]) === Number(v.version);
+                const okD = (f) => !f[7] || !v.desc || normD(f[7]) === normD(v.desc);
+                return fs.find((f) => okV(f) && okD(f)) || null; };
+            versiones.forEach((v) => { const f = v.codigo ? precDe(v) : null; if (!f) return; const l = String(f[1] || '').trim(); if (l) linajeDe.set(v, l); if (Number.isFinite(f[9])) regMs.set(v, f[9]); });
             const padre = new Map(), raiz = (k) => { let r = k; while (padre.get(r) !== r) r = padre.get(r); let c = k; while (c !== r) { const nx = padre.get(c); padre.set(c, r); c = nx; } return r; };
             const unirUF = (a, b) => { [a, b].forEach((k) => { if (!padre.has(k)) padre.set(k, k); }); const ra = raiz(a), rb = raiz(b); if (ra !== rb) padre.set(ra < rb ? rb : ra, ra < rb ? ra : rb); };
-            const nodoV = (v) => `${v.planta}|c:${String(v.codigo || `S${v.sol}`).trim()}`;
+            const nodoV = (v) => { const c = String(v.codigo || `S${v.sol}`).trim(); return esRepetido(v) ? `${v.planta}|c:${c}|v${v.version}|${normD(v.desc)}` : `${v.planta}|c:${c}`; };
             // Desde el script v1.135.4 el linaje llega como «M:<código>» = el master tal como lo arma el portal (linaje, versión
             // anterior, descripción + planta + área + etapa): entonces se agrupa solo por él y el Resumen cuadra exacto con el Excel.
             const conMaster = [...linajeDe.values()].some((l) => l.startsWith('M:'));
+            // Códigos repetidos en SAP (cualquier estado, también Cancelados): el mismo código con otra versión o descripción. Para
+            // ellos no se usa el linaje que manda el script (lo arma por código, así que a 2202609647 MUCOVIT le tocó el M:19099 de
+            // BUCOXIDINA): se agrupan por descripción + planta + etapa.
+            const repetidos = new Set(); { const vistoC = new Map(); const ver = (c, k) => { if (!c) return; if (vistoC.has(c) && vistoC.get(c) !== k) repetidos.add(c); else if (!vistoC.has(c)) vistoC.set(c, k); };
+                filas.forEach((f) => ver(String(f.codigo || '').trim(), `${Number(f.version) || 0}|${normD(f.descripcion)}`));
+                ((precisos && precisos.filas) || []).forEach((f) => ver(String(f[0] || '').trim(), `${Number(f[2]) || 0}|${normD(f[7])}`)); }
+            const esRepetido = (v) => !!v.codigo && repetidos.has(String(v.codigo).trim());
             versiones.forEach((v) => {
-                const c = nodoV(v), l = v.codigo && linajeDe.get(String(v.codigo).trim()); unirUF(c, c);
+                const c = nodoV(v), l = esRepetido(v) ? '' : linajeDe.get(v); unirUF(c, c);
                 // 23/11/2026 (pedido de Carlos, «que cuadre con el portal»): el master del portal («M:<código>») une versiones de
                 // distintas plantas y etapas (versión principal / versión anterior): se une sin la planta, como allí.
                 if (l) unirUF(c, conMaster && l.startsWith('M:') ? `L|${l}` : `${v.planta}|c:${l}`);
@@ -17418,7 +17436,7 @@ async function maybeAutoStartTour() {
             versiones.forEach((v) => { if (!ULT.has(v.estado)) return; const k = raiz(nodoV(v)); if (!masters.has(k)) masters.set(k, []); masters.get(k).push(v); });
             const ultimas = new Set();
             // A igual versión, la registrada después (con la hora de los datos de SAP, como el portal).
-            const msReg = (v) => regMs.get(String(v.codigo || '').trim()) || (v.fReg ? v.fReg.valueOf() : 0);
+            const msReg = (v) => regMs.get(v) || (v.fReg ? v.fReg.valueOf() : 0);
             masters.forEach((vs) => { vs.sort((a, b) => (b.version - a.version) || (msReg(b) - msReg(a))); ultimas.add(vs[0]); });
             const esUltima = (v) => ultimas.has(v);
             // 23/11/2026 (pedido de Carlos, «que cuadre con el portal»): como «Última versión de cada master» (casilla «Quitar los que ya
@@ -17445,7 +17463,10 @@ async function maybeAutoStartTour() {
                 const x = pend[i];
                 if (x.tipo !== 'Ingresado' || esUltima(x.v)) continue;
                 const gana = masterDe(x.v)[0];
-                if (gana && gana.version > x.v.version && (gana.estado === 'AUTORIZADO' || gana.estado === 'INGRESADO')) {
+                // Solo si la que gana es del mismo producto (misma descripción o misma etapa): un master que junta productos distintos
+                // (p. ej. MUCOVIT ACONDICIONADO con BUCOXIDINA ENVASE por un código repetido) no tapa al Ingresado.
+                const mismoProd = gana && (normD(gana.desc) === normD(x.v.desc) || etapaDe(gana) === etapaDe(x.v));
+                if (gana && mismoProd && gana.version > x.v.version && (gana.estado === 'AUTORIZADO' || gana.estado === 'INGRESADO')) {
                     fueraIng.push({ v: x.v, gana, motivo: `No es la última versión de su master: ya existe ${txtV(gana)}.` });
                     pend.splice(i, 1);
                     continue;
