@@ -2964,13 +2964,16 @@
         #tab-backlog .bkl-tabla .pie { font-size:10.5px; color:var(--slate-500); }
         #tab-backlog .bkl-tabla tr.bkl-tr-nota td { padding:0; }
         /* Cabeceras fijas (12/12/2026, pedido de Carlos): al recorrer el backlog quedan fijos el cuadro de búsqueda y los
-           encabezados; al llegar a Autorizados se van y queda fijo el encabezado verde. La búsqueda es «sticky» dentro de
-           .bkl-zona-pend (se suelta sola al terminar la lista). Los <thead> no pueden ser sticky porque la tabla se desplaza
-           de lado en su recuadro: los baja bklCabecerasFijas() con un translateY (sin tocar el diseño de la tabla). */
+           encabezados; al llegar a Autorizados se van y queda fijo el encabezado verde. Todo con «sticky» nativo (el navegador
+           lo mueve junto con el desplazamiento, sin saltos). Si la tabla cabe a lo ancho, su recuadro no recorta (.cabe) y los
+           <th> se pegan a la ventana, debajo de la búsqueda (--bkl-tope). Si no cabe (celular), el recuadro se desplaza en
+           ambos sentidos con alto máximo (.alta) y los <th> se pegan arriba dentro de él. */
         #tab-backlog .bkl-zona-pend > .bkl-filtros { position:sticky; top:0; z-index:6; margin:0; padding:8px 0 10px; background:var(--card-bg-1); }
-        #tab-backlog .bkl-tabla thead { position:relative; z-index:5; }
+        #tab-backlog .bkl-tabla th { z-index:4; box-shadow:0 1px 0 var(--card-border-highlight); }
         #tab-backlog .bkl-tabla:not(.verde) th { background:linear-gradient(var(--surface-2), var(--surface-2)), var(--card-bg-1); } /* opaco: al quedar fijo no deja ver las filas debajo */
-        #tab-backlog .bkl-tabla thead.fija th { box-shadow:0 1px 0 var(--card-border-highlight), 0 6px 10px -8px rgba(0,0,0,.45); }
+        #tab-backlog .bkl-tabla-scroll.cabe { overflow:visible; }
+        #tab-backlog .bkl-zona-pend .bkl-tabla-scroll.cabe th { top:var(--bkl-tope, 0px); }
+        #tab-backlog .bkl-tabla-scroll.alta { overflow:auto; max-height:calc(100vh - 150px); max-height:calc(100dvh - 150px); }
         #tab-backlog .bkl-link { background:none; border:0; padding:0; color:var(--accent); text-decoration:underline; cursor:pointer; font:inherit; }
         #tab-backlog .bkl-autsec { margin:18px 0; padding:12px; border-radius:14px; border:1px solid rgb(var(--ok-rgb) / .45); background:rgb(var(--ok-rgb) / .07); }
         #tab-backlog .bkl-autsec h3 { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px; margin:0 0 10px; font-size:14px; font-weight:700; color:rgb(var(--ok-rgb)); }
@@ -21085,30 +21088,33 @@ async function maybeAutoStartTour() {
         @media print { .ir-aut-btn { display:none !important; } }
     </style>
     <script>
-    // Cabeceras fijas del BACKLOG (12/12/2026): baja el <thead> de cada tabla (pendientes y Autorizados) para que se vea
-    // mientras su tabla está en pantalla. En la de pendientes queda justo debajo del cuadro de búsqueda (fijo por CSS).
-    // Por cuadro solo se leen dos o tres rectángulos y se escribe un transform (no cambia el diseño ni fuerza recálculos).
+    // Cabeceras fijas del BACKLOG (12/12/2026): decide por tabla si cabe a lo ancho (.cabe: encabezado pegado a la ventana)
+    // o no (.alta: recuadro con alto máximo y encabezado pegado dentro), y mide el alto del cuadro de búsqueda (--bkl-tope).
+    // Solo corre al pintar o al cambiar de tamaño (ResizeObserver), nunca durante el desplazamiento.
     (function () {
         let pendiente = false;
+        const ro = 'ResizeObserver' in window ? new ResizeObserver(() => pedir()) : null;
         function ajustar() {
             pendiente = false;
             const tab = document.getElementById('tab-backlog');
-            if (!tab || !tab.classList.contains('active')) return;
+            if (!tab) return;
+            tab.querySelectorAll('.bkl-zona-pend').forEach((z) => {
+                const b = z.querySelector(':scope > .bkl-filtros');
+                z.style.setProperty('--bkl-tope', (b ? b.offsetHeight : 0) + 'px');
+                if (b && ro && !b.dataset.obs) { b.dataset.obs = '1'; ro.observe(b); }
+            });
             tab.querySelectorAll('.bkl-tabla-scroll').forEach((caja) => {
-                const thead = caja.querySelector('thead'); if (!thead) return;
-                const zona = caja.closest('.bkl-zona-pend'), busc = zona && zona.querySelector(':scope > .bkl-filtros');
-                const tope = busc ? Math.max(0, busc.getBoundingClientRect().bottom) : 0;
-                const r = caja.getBoundingClientRect(), alto = thead.offsetHeight;
-                const base = thead.getBoundingClientRect().top - (+thead.dataset.dy || 0); // borde real del encabezado sin mover
-                const dy = Math.ceil(Math.max(0, Math.min(tope - base, r.bottom - base - alto - 40)));
-                const v = dy > 0 ? `translateY(${dy}px)` : '';
-                if (thead.style.transform !== v) { thead.style.transform = v; thead.dataset.dy = dy; thead.classList.toggle('fija', dy > 0); }
+                const t = caja.querySelector('table'); if (!t || !caja.clientWidth) return;
+                if (ro && !caja.dataset.obs) { caja.dataset.obs = '1'; ro.observe(caja); }
+                caja.classList.remove('alta'); caja.classList.add('cabe');
+                const cabe = t.offsetWidth <= caja.clientWidth + 1;
+                if (!cabe) { caja.classList.remove('cabe'); caja.classList.add('alta'); }
             });
         }
-        const pedir = () => { if (!pendiente) { pendiente = true; requestAnimationFrame(ajustar); } };
+        function pedir() { if (!pendiente) { pendiente = true; requestAnimationFrame(ajustar); } }
         window.bklCabecerasFijas = pedir;
-        window.addEventListener('scroll', pedir, { passive: true, capture: true });
         window.addEventListener('resize', pedir, { passive: true });
+        document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-tab]')) setTimeout(pedir, 60); }, true);
     })();
     </script>
     <button type="button" class="ir-aut-btn" id="irAutBtn" aria-live="polite"></button>
