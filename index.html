@@ -8350,6 +8350,12 @@ async function downloadPlanProduccionFromCloud() {
                     try { await storeSet('val_flujo_produccion', { v: 1, generado: msg.flujoProd.generado || msg.generado || new Date().toISOString(), items: msg.flujoProd.items }); }
                     catch (err) { console.error('Flujo de Producción:', err); }
                 }
+                // Script v1.196.0+ (Carlos, 11/12/2026): V°B° de las versiones FASE 2 contados en el portal con el avión, para la hoja
+                // RETIRO VB (RetiroVb lee val_vb_fase2). Con un script anterior se conserva la última lectura guardada.
+                if (msg.vbFase2 && msg.vbFase2.vb && typeof msg.vbFase2.vb === 'object' && Object.keys(msg.vbFase2.vb).length) {
+                    try { await storeSet('val_vb_fase2', { leido: msg.vbFase2.leido || msg.generado || new Date().toISOString(), versiones: Number(msg.vbFase2.versiones) || Object.keys(msg.vbFase2.vb).length, vb: msg.vbFase2.vb }); }
+                    catch (err) { console.error('V°B° FASE 2:', err); }
+                }
                 // Script v1.110.0+: el listado de caracterización del área ya identificado en el portal (pestaña CARACTERIZACIÓN).
                 if (msg.caracterizacion) {
                     try { await Caracterizacion.recibir(msg.caracterizacion); } catch (err) { console.error('Listado de caracterización:', err); }
@@ -21057,7 +21063,8 @@ async function maybeAutoStartTour() {
                 const resumen = seg ? `PPT de V°B° desde el ${fechaCorta(msg.desde)}: ${r.act} RMD actualizados (${r.conforme} con lote conforme) y ${r.pend} por actualizar.`
                     : `PPT de V°B° de ${mesNombre(msg.mes)}: ${r.act} RMD actualizados con menos V°B° y ${r.pend} por actualizar.`;
                 responder({ ok: true, resumen });
-                if (typeof Swal !== 'undefined' && !Swal.isVisible()) abrir(seg ? 'todo' : msg.mes);
+                // v1.196.0: el avión también manda el seguimiento (silencioso): se guarda sin abrir la ventana del PPT.
+                if (!msg.silencioso && typeof Swal !== 'undefined' && !Swal.isVisible()) abrir(seg ? 'todo' : msg.mes);
             } catch (err) { console.error('V°B° desde SAP:', err); responder({ ok: false, motivo: err.message }); }
         }
 
