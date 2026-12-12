@@ -333,7 +333,7 @@
            permitido donde sí tiene sentido: dentro del contenedor de la tabla
            de pendientes, que es ancha a propósito. */
         @media (max-width: 768px) {
-            html, body { max-width: 100%; overflow-x: hidden; }
+            html, body { max-width: 100%; overflow-x: hidden; overflow-x: clip; } /* clip: no vuelve al body un recuadro de scroll (rompía los encabezados fijos del BACKLOG en celular) */
         }
 
         /* Sin animaciones de entrada ni tilt en móvil: en un teléfono cada
@@ -2963,11 +2963,20 @@
         #tab-backlog .bkl-tabla td.nota .bkl-botones { display:flex; gap:4px; margin-top:4px; }
         #tab-backlog .bkl-tabla .pie { font-size:10.5px; color:var(--slate-500); }
         #tab-backlog .bkl-tabla tr.bkl-tr-nota td { padding:0; }
+        /* Cabeceras fijas (12/12/2026, pedido de Carlos): al recorrer el backlog quedan fijos el cuadro de búsqueda y los
+           encabezados; al llegar a Autorizados se van y queda fijo el encabezado verde. La búsqueda es «sticky» dentro de
+           .bkl-zona-pend (se suelta sola al terminar la lista). Los <thead> no pueden ser sticky porque la tabla se desplaza
+           de lado en su recuadro: los baja bklCabecerasFijas() con un translateY (sin tocar el diseño de la tabla). */
+        #tab-backlog .bkl-zona-pend > .bkl-filtros { position:sticky; top:0; z-index:6; margin:0; padding:8px 0 10px; background:var(--card-bg-1); }
+        #tab-backlog .bkl-tabla thead { position:relative; z-index:5; }
+        #tab-backlog .bkl-tabla:not(.verde) th { background:linear-gradient(var(--surface-2), var(--surface-2)), var(--card-bg-1); } /* opaco: al quedar fijo no deja ver las filas debajo */
+        #tab-backlog .bkl-tabla thead.fija th { box-shadow:0 1px 0 var(--card-border-highlight), 0 6px 10px -8px rgba(0,0,0,.45); }
+        #tab-backlog .bkl-link { background:none; border:0; padding:0; color:var(--accent); text-decoration:underline; cursor:pointer; font:inherit; }
         #tab-backlog .bkl-autsec { margin:18px 0; padding:12px; border-radius:14px; border:1px solid rgb(var(--ok-rgb) / .45); background:rgb(var(--ok-rgb) / .07); }
         #tab-backlog .bkl-autsec h3 { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px; margin:0 0 10px; font-size:14px; font-weight:700; color:rgb(var(--ok-rgb)); }
         #tab-backlog .bkl-autsec h3 .n { font-size:18px; } #tab-backlog .bkl-autsec h3 .sub { font-size:11.5px; font-weight:400; color:var(--slate-400); }
         #tab-backlog .bkl-tabla.verde td { background:rgb(var(--ok-rgb) / .05); }
-        #tab-backlog .bkl-tabla.verde th { background:rgb(var(--ok-rgb) / .16); color:rgb(var(--ok-rgb)); }
+        #tab-backlog .bkl-tabla.verde th { background:linear-gradient(rgb(var(--ok-rgb) / .16), rgb(var(--ok-rgb) / .16)), var(--card-bg-1); color:rgb(var(--ok-rgb)); }
         #tab-backlog .bkl-aut { display:inline-block; font-size:10px; font-weight:800; letter-spacing:.05em; padding:3px 7px; border-radius:4px; background:rgb(var(--ok-rgb) / .18); color:rgb(var(--ok-rgb)); white-space:nowrap; }
         /* Complejidad (30/11/2026): COMPLEJO (> C1.0) / NO COMPLEJO (C0.5 y C1.0), cambiable a mano */
         #tab-backlog .bkl-tabla td.cx { white-space:nowrap; }
@@ -19186,6 +19195,33 @@ async function maybeAutoStartTour() {
         // Sección verde al final: lo autorizado del backlog, acumulado (no se borra), con la misma estructura y la fecha de autorización.
         let autVer = 60;
         let autCx = '';   // filtro de complejidad de los autorizados ('' = todos, 'C', 'N', 'S')
+        // Filtros en los encabezados de Autorizados (12/12/2026, pedido de Carlos): mismo embudo que la tabla del backlog, con
+        // sus propios <select> ocultos (id bklA-<campo>); solo filtran la lista verde.
+        const autFil = { area: [], desc: [], etapa: [], mes: [], usuario: [], como: [], q: [], obs: [], nota: [] };
+        const valAut = {
+            area: (a) => a.sec || SIN_DATO, desc: (a) => a.d || SIN_DATO, etapa: (a) => a.et || SIN_DATO,
+            mes: (a) => (a.fa ? dayjs(a.fa).format('YYYY-MM') : SIN_DATO), usuario: (a) => String(a.ui || '').trim().toUpperCase() || SIN_DATO,
+            como: (a) => (a.como === 'A mano' ? 'A MANO' : 'EN SAP'), q: (a) => a.q || SIN_DATO,
+            obs: (a) => (String(a.o || '').trim() ? 'con' : 'sin'), nota: (a) => (String(a.n || '').trim() ? 'con' : 'sin')
+        };
+        const pasaAutFil = (a) => Object.keys(autFil).every((c) => !autFil[c].length || autFil[c].includes(valAut[c](a)));
+        function htmlSelectsAut(lista) {
+            const unicos = (fn) => [...new Set(lista.map(fn))].sort((x, y) => (x === SIN_DATO) - (y === SIN_DATO) || String(x).localeCompare(String(y), 'es'));
+            const sel = (campo, nombre, ops) => `<select id="bklA-${campo}" data-bkl-aut-select="${campo}" multiple tabindex="-1" aria-hidden="true"><option value="">${nombre}: todos</option>${ops.map(([v, t]) => `<option value="${esc(v)}"${autFil[campo].includes(v) ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+            const id = (x) => [x, x];
+            const mesTxt = (m) => (m === SIN_DATO ? m : dayjs(m + '-01').locale('es').format('MMMM YYYY').replace(/^./, (c) => c.toUpperCase()));
+            return `<div class="bkl-filtros-cab" hidden>
+                ${sel('area', 'Área', unicos(valAut.area).map(id))}
+                ${sel('desc', 'Descripción', unicos(valAut.desc).map(id))}
+                ${sel('etapa', 'Etapa', unicos(valAut.etapa).map(id))}
+                ${sel('mes', 'Mes de autorización', unicos(valAut.mes).sort().reverse().map((m) => [m, mesTxt(m)]))}
+                ${sel('usuario', 'Usuario de ingreso', unicos(valAut.usuario).map(id))}
+                ${sel('como', 'Estatus', [['EN SAP', 'Autorizado en SAP'], ['A MANO', 'Autorizado a mano']])}
+                ${sel('q', 'Autorizado por', unicos(valAut.q).map(id))}
+                ${sel('obs', 'Observación', [['con', 'Con observación'], ['sin', 'Sin observación']])}
+                ${sel('nota', 'Nota', [['con', 'Con nota'], ['sin', 'Sin nota']])}
+            </div>`;
+        }
         // Autorizados del backlog que se listan (planta, «Contar desde» y búsqueda); el filtro de complejidad va aparte.
         // Guardar la lista verde sin pisar lo que otra pestaña o PC guardó mientras tanto: se lee lo guardado, se une con lo de esta
         // página y solo se quita lo que se pidió quitar (antes se guardaba la copia en memoria y una pestaña vieja borraba autorizados).
@@ -19207,15 +19243,17 @@ async function maybeAutoStartTour() {
             const todos = listaAutorizados();
             if (!todos.length && !autDesde) return '';
             const cxN = contarCx(todos, (a) => a.cx);
-            const lista = autCx ? todos.filter((a) => a.cx.clase === autCx) : todos;
+            const lista = (autCx ? todos.filter((a) => a.cx.clase === autCx) : todos).filter(pasaAutFil);
+            const hayAutFil = Object.values(autFil).some((l) => l.length);
             const f = (x) => (x ? dayjs(x).format('DD/MM/YYYY') : '—'), vis = lista.slice(0, autVer);
             const nP = (p) => lista.filter((a) => a.p === p).length;
             const btnCx = (v, t) => `<button type="button" class="bkl-cxbtn" data-bkl-aut-cx="${v}" aria-pressed="${autCx === v}">${t}</button>`;
             return `<section class="bkl-autsec">
                 <h3>Autorizados del backlog <span class="n">${lista.length}</span><span class="sub">ATE ${nP('P1')} · LIMA ${nP('P2')}</span>${btnCx('', 'Todos')}${btnCx('C', `Complejos ${cxN.C}`)}${btnCx('N', `No complejos ${cxN.N}`)}${cxN.S ? btnCx('S', `Sin complejidad ${cxN.S}`) : ''}<button type="button" class="sts-btn sts-btn-primario" data-bkl-aut-exportar title="Excel de seguimiento del mes: backlog inicial fijo, solicitudes del mes que van llegando, autorizados del backlog y de solicitudes del mes por separado, pendiente al cierre de cada día y las listas con todos los datos">Exportar seguimiento</button><label class="bkl-desde" title="Solo se listan y cuentan los autorizados desde esta fecha">Contar desde <input type="date" class="bkl-comp" data-bkl-aut-desde value="${esc(autDesde)}"></label></h3>
+                ${htmlSelectsAut(todos)}${hayAutFil ? `<p class="bkl-conteo">Con los filtros de los encabezados: ${lista.length} autorizados · <button type="button" class="bkl-link" data-bkl-aut-limpiar>Quitar filtros</button></p>` : ''}
                 <div class="bkl-tabla-scroll"><table class="bkl-tabla verde">
-                    <thead><tr><th>Planta</th><th>Área</th><th>Descripción</th><th>Etapa</th><th>Complejidad</th><th>Estado</th><th>Usuario de ingreso · Fecha de compromiso · Fecha de ingreso</th><th>Estatus</th><th>Autorizado por</th><th>Observación (de SAP)</th><th>Nota</th></tr></thead>
-                    <tbody>${vis.length ? '' : `<tr><td colspan="11" class="pie">${autCx ? 'Ningún autorizado con esta complejidad.' : `Ningún autorizado del backlog desde el ${esc(dayjs(autDesde).format('DD/MM/YYYY'))}.`}</td></tr>`}${vis.map((a) => { const o = String(a.o || ''); return `<tr>
+                    <thead><tr><th>Planta</th><th data-filtro="bklA-area">Área</th><th data-filtro="bklA-desc">Descripción</th><th data-filtro="bklA-etapa">Etapa</th><th>Complejidad</th><th data-filtro="bklA-mes">Estado</th><th data-filtro="bklA-usuario">Usuario de ingreso · Fecha de compromiso · Fecha de ingreso</th><th data-filtro="bklA-como">Estatus</th><th data-filtro="bklA-q">Autorizado por</th><th data-filtro="bklA-obs">Observación (de SAP)</th><th data-filtro="bklA-nota">Nota</th></tr></thead>
+                    <tbody>${vis.length ? '' : `<tr><td colspan="11" class="pie">${hayAutFil ? 'Ningún autorizado con estos filtros.' : autCx ? 'Ningún autorizado con esta complejidad.' : `Ningún autorizado del backlog desde el ${esc(dayjs(autDesde).format('DD/MM/YYYY'))}.`}</td></tr>`}${vis.map((a) => { const o = String(a.o || ''); return `<tr>
                         <td class="pl"><b>${PLANTA_NOMBRE[a.p] || esc(a.p)}</b></td>
                         <td class="sec">${esc(a.sec || '—')}</td>
                         <td class="desc"><b>${esc(a.d || '(sin descripción)')}</b><div class="bkl-meta">${a.cod ? `RMD ${esc(a.cod)}` : `Solicitud ${esc(a.sol)}`} v${esc(a.ver)}${a.org ? ` · ${esc(a.org === 'BACKLOG' ? 'Backlog' : 'Solicitud del mes')}` : ''}</div></td>
@@ -19410,15 +19448,18 @@ async function maybeAutoStartTour() {
             cont.innerHTML = `
                 ${htmlSelectsCabecera(pendTodos)}<datalist id="bklUsuarios">${[...new Set([...nombres(), ...pendTodos.map((it) => String(uiDe(it)).trim()).filter(Boolean)])].map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
                 ${htmlFranja(pendTodos)}
+                <div class="bkl-zona-pend">
                 ${htmlFiltros()}
                 ${hayFiltro ? `<p class="bkl-conteo">Con estos filtros: ${plural(filtrados.length, 'pendiente', 'pendientes')} (ATE ${nPl(filtrados, 'P1')} · LIMA ${nPl(filtrados, 'P2')} · ${nBk} del backlog + ${filtrados.length - nBk} del mes)${man ? ` · ${plural(man, 'autorizado a mano (en SAP sigue pendiente)', 'autorizados a mano (en SAP siguen pendientes)')}` : ''} · <button type="button" data-bkl-limpiar>Quitar filtros</button></p>` : ''}
                 ${htmlNoEsta(filtrados)}
                 ${htmlTabla(vis)}${vis.length ? '' : '<p class="bkl-vacio">Nada con estos filtros.</p>'}
                 ${orden.length > vis.length ? `<div class="bkl-mas"><button type="button" class="sts-btn" data-bkl-mas>Ver ${Math.min(POR_PAGINA, orden.length - vis.length)} más (quedan ${orden.length - vis.length})</button></div>` : ''}
+                </div>
                 ${sinRmd ? `<p class="bkl-leer">${plural(sinRmd, 'etapa del Programa de producción no tiene', 'etapas del Programa de producción no tienen')} RMD en SAP (ver Producción): no están en esta lista.</p>` : ''}
                 ${htmlAutorizados()}
                 ${htmlSeguimiento()}`;
             if (foco) { const b = cont.querySelector('[data-bkl-buscar]'); if (b) { b.focus(); const L = b.value.length; b.setSelectionRange(Math.min(selIni ?? L, L), Math.min(selFin ?? L, L)); } }
+            if (window.bklCabecerasFijas) window.bklCabecerasFijas();
         }
 
         // ---------- Guardar ----------
@@ -19589,6 +19630,7 @@ async function maybeAutoStartTour() {
                 if (d.bklLimpiar !== undefined) { limpiarFiltros(); pintar(); return; }
                 if (d.bklMas !== undefined) { vista.mostrar += POR_PAGINA; pintar(); return; }
                 if (d.bklAutMas !== undefined) { autVer += 60; pintar(); return; }
+                if (d.bklAutLimpiar !== undefined) { Object.keys(autFil).forEach((c) => { autFil[c] = []; }); autVer = 60; pintar(); return; }
                 if (d.bklAutCx !== undefined) { autCx = d.bklAutCx; autVer = 60; pintar(); return; }
                 if (d.bklAutExportar !== undefined) { exportarAutorizados(); return; }
                 if (d.bklSegCopiar !== undefined) { copiarSeguimiento(); return; }
@@ -19596,6 +19638,8 @@ async function maybeAutoStartTour() {
             });
             cont.addEventListener('change', (ev) => {
                 if (ev.target.matches && ev.target.matches('[data-bkl-seg-mes]')) { segMes = ev.target.value || ''; pintar(); return; }
+                const sa = ev.target.closest('[data-bkl-aut-select]');
+                if (sa) { autFil[sa.dataset.bklAutSelect] = Array.from(sa.selectedOptions).map((o) => o.value).filter(Boolean); autVer = 60; pintar(); return; }
                 const s = ev.target.closest('[data-bkl-select]');
                 if (s) { const vals = s.multiple ? Array.from(s.selectedOptions).map((o) => o.value).filter(Boolean) : null; vista[s.dataset.bklSelect] = vals ? (vals.length ? vals : '') : s.value; vista.mostrar = POR_PAGINA; pintar(); return; }
                 const e = ev.target.closest('[data-bkl-estatus]');
@@ -21033,6 +21077,33 @@ async function maybeAutoStartTour() {
         .ir-aut-btn.arriba { background:var(--field-bg, #1e293b); color:var(--field-text, #e2e8f0); border-color:var(--field-border, #334155); }
         @media print { .ir-aut-btn { display:none !important; } }
     </style>
+    <script>
+    // Cabeceras fijas del BACKLOG (12/12/2026): baja el <thead> de cada tabla (pendientes y Autorizados) para que se vea
+    // mientras su tabla está en pantalla. En la de pendientes queda justo debajo del cuadro de búsqueda (fijo por CSS).
+    // Por cuadro solo se leen dos o tres rectángulos y se escribe un transform (no cambia el diseño ni fuerza recálculos).
+    (function () {
+        let pendiente = false;
+        function ajustar() {
+            pendiente = false;
+            const tab = document.getElementById('tab-backlog');
+            if (!tab || !tab.classList.contains('active')) return;
+            tab.querySelectorAll('.bkl-tabla-scroll').forEach((caja) => {
+                const thead = caja.querySelector('thead'); if (!thead) return;
+                const zona = caja.closest('.bkl-zona-pend'), busc = zona && zona.querySelector(':scope > .bkl-filtros');
+                const tope = busc ? Math.max(0, busc.getBoundingClientRect().bottom) : 0;
+                const r = caja.getBoundingClientRect(), alto = thead.offsetHeight;
+                const base = thead.getBoundingClientRect().top - (+thead.dataset.dy || 0); // borde real del encabezado sin mover
+                const dy = Math.ceil(Math.max(0, Math.min(tope - base, r.bottom - base - alto - 40)));
+                const v = dy > 0 ? `translateY(${dy}px)` : '';
+                if (thead.style.transform !== v) { thead.style.transform = v; thead.dataset.dy = dy; thead.classList.toggle('fija', dy > 0); }
+            });
+        }
+        const pedir = () => { if (!pendiente) { pendiente = true; requestAnimationFrame(ajustar); } };
+        window.bklCabecerasFijas = pedir;
+        window.addEventListener('scroll', pedir, { passive: true, capture: true });
+        window.addEventListener('resize', pedir, { passive: true });
+    })();
+    </script>
     <button type="button" class="ir-aut-btn" id="irAutBtn" aria-live="polite"></button>
     <script>
     (function () {
