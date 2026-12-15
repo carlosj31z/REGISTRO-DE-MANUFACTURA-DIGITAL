@@ -13510,6 +13510,7 @@ async function maybeAutoStartTour() {
         // posterior al registro de la versión anterior, o si la versión no tiene número de solicitud y repite la de la anterior.
         // Desde cuándo rige (Carlos, 11/12/2026): los autorizados hasta el 10/12 ya se reportaron a gerencia y no cambian.
         const SOL_PROPIA_DESDE = dayjs('2026-12-11T00:00:00');
+        const DUP_SUSP_DESDE = dayjs('2026-12-15T00:00:00');
         function fechaSolicitudPropia(v, ant) {
             const f = v && v.fSol;
             if (!f || !f.isValid || !f.isValid()) return null;
@@ -17555,6 +17556,15 @@ async function maybeAutoStartTour() {
                 if (l) unirUF(c, conMaster && l.startsWith('M:') ? `L|${l}` : `${v.planta}|c:${l}`);
                 if (v.desc && !(conMaster && l && l.startsWith('M:'))) unirUF(c, `${v.planta}|d:${String(v.desc).normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase().replace(/\s+/g, ' ')}|${etapaDe(v)}`);
             });
+            // Código repetido sin linaje (p. ej. 2202301424: v2 MUCOXIDINA 0.12% FCO300mL ENVASE y v3 Cancelado MENTHOLATUM): se une al
+            // master del portal de las demás versiones con la misma planta + descripción + etapa, si es uno solo (M:19092). Si no,
+            // quedaba como master aparte y salía como pendiente junto a su versión nueva 2202507207 v3.
+            if (conMaster) {
+                const lineaM = (v) => `${v.planta}|${normD(v.desc)}|${etapaDe(v)}`, raicesLinea = new Map();
+                versiones.forEach((w) => { if (esRepetido(w) || !w.desc) return; const l = linajeDe.get(w); if (!l || !l.startsWith('M:')) return;
+                    const k = lineaM(w); if (!raicesLinea.has(k)) raicesLinea.set(k, new Set()); raicesLinea.get(k).add(`L|${l}`); });
+                versiones.forEach((v) => { if (!esRepetido(v) || !v.desc) return; const rs = raicesLinea.get(lineaM(v)); if (rs && rs.size === 1) unirUF(nodoV(v), [...rs][0]); });
+            }
             const masters = new Map();
             versiones.forEach((v) => { if (!ULT.has(v.estado)) return; const k = raiz(nodoV(v)); if (!masters.has(k)) masters.set(k, []); masters.get(k).push(v); });
             const ultimas = new Set();
@@ -17642,6 +17652,21 @@ async function maybeAutoStartTour() {
                 omitidos.push({ v: x.v, nueva: w }); pend.splice(k, 1);
                 const ks = susp.indexOf(x); if (ks >= 0) susp.splice(ks, 1);
             }
+            // Dos Suspendidos de masters distintos en la misma línea (p. ej. MUCOXIDINA 0.12% FCO300mL ENVASE LIMA: 2202301424 v2 y
+            // 2202507207 v3, que la reemplaza): queda solo el más nuevo (registro más reciente; empate, versión más alta). Rige desde
+            // el corte DUP_SUSP_DESDE (no cambia días ya reportados).
+            if (!fin.isBefore(DUP_SUSP_DESDE)) {
+                const msR = (v) => (v.fReg && v.fReg.isValid && v.fReg.isValid() ? v.fReg.valueOf() : 0);
+                const masNuevaS = (a, b) => (msR(a) - msR(b)) || ((Number(a.version) || 0) - (Number(b.version) || 0));
+                const suspLinea = new Map();
+                pend.forEach((x) => { if (x.tipo !== 'Suspendido') return; const l = lineaBkl(x.v), w = suspLinea.get(l); if (l && (!w || masNuevaS(x.v, w) > 0)) suspLinea.set(l, x.v); });
+                for (let k = pend.length - 1; k >= 0; k--) {
+                    const x = pend[k]; if (x.tipo !== 'Suspendido') continue;
+                    const w = suspLinea.get(lineaBkl(x.v)); if (!w || w === x.v) continue;
+                    omitidos.push({ v: x.v, nueva: w }); pend.splice(k, 1);
+                    const ks = susp.indexOf(x); if (ks >= 0) susp.splice(ks, 1);
+                }
+            }
             // Pasaron a INACTIVO en el mes de corte (listas de Carlos del 27/11/2026, fInact): la última versión de su master está
             // Suspendida o Ingresada y estaba en el backlog al cierre del mes anterior. Así la lámina 2 y «Cómo va el mes» muestran
             // cuánto bajó el backlog por esto (sin que parezca un ajuste o menos solicitudes nuevas).
@@ -17707,7 +17732,7 @@ async function maybeAutoStartTour() {
                     const x = enSusp.get(v);
                     if (!x) {
                         const om = omitidos.find((o) => o.v === v), fS = suspDe(v);
-                        susNoPend.push({ v, nueva: om ? om.nueva : null, motivo: om ? `Tiene la versión nueva ${om.nueva.codigo || `Sol. ${om.nueva.sol || ''}`} v${om.nueva.version} (${om.nueva.estado.toLowerCase()}): cuenta como ${om.nueva.estado === 'INGRESADO' ? 'Ingresado' : 'Solicitado'}, no dos veces.`
+                        susNoPend.push({ v, nueva: om ? om.nueva : null, motivo: om ? `Tiene la versión nueva ${om.nueva.codigo || `Sol. ${om.nueva.sol || ''}`} v${om.nueva.version} (${om.nueva.estado.toLowerCase()}): cuenta como ${om.nueva.estado === 'INGRESADO' ? 'Ingresado' : om.nueva.estado === 'SOLICITADO' ? 'Solicitado' : 'Suspendido'}, no dos veces.`
                             : v.estado === 'INACTIVO' ? 'Su estado en SAP es INACTIVO pero no está en la lista de INACTIVOS del equipo.' : fS && fS.isAfter(fin) ? 'Se suspendió después de la fecha de corte.' : 'No entra en los pendientes.' });
                     }
                 }
