@@ -18687,6 +18687,17 @@ async function maybeAutoStartTour() {
             if (fa && !(r.f && Date.parse(r.f) > fa.endOf('day').valueOf())) return null;
             return r;
         };
+        // Fecha de la nomenclatura de la 1.ª línea de Observaciones (AAAAMMDD+iniciales-prioridad-C<complejidad>-FI1.0-FA1.0-F<fase>,
+        // p. ej. 20261214YH-3-C1.0-FI1.0-FA1.0-F1) como 'AAAA-MM-DD'; '' si la nomenclatura no está completa o la fecha no vale.
+        const RX_NOMENCLATURA = /^(20\d{2})(\d{2})(\d{2})[A-ZÑ]{2}-[123]-C(?:0\.5|1\.0|1\.5|2\.0|2\.5|3\.0)-FI1\.0-FA1\.0-F\d(?:-?R)?$/i;
+        const fechaNomenclatura = (obs) => {
+            const tok = String(obs || '').split(/\r?\n/)[0].trim().split(/\s+/)[0];
+            const m = RX_NOMENCLATURA.exec(tok || '');
+            if (!m) return '';
+            const d = dayjs(`${m[1]}-${m[2]}-${m[3]}T00:00:00`);
+            if (!d.isValid() || d.month() + 1 !== Number(m[2]) || d.date() !== Number(m[3]) || d.isAfter(dayjs().endOf('day'))) return '';
+            return `${m[1]}-${m[2]}-${m[3]}`;
+        };
         // La nota del pendiente; sin usuario o sin nota propios, los de su línea.
         const notaDe = (it) => {
             const own = notas[it.k] || (it.kSol && notas[it.kSol]) || null, r = recLineaDe(it.v);
@@ -19022,6 +19033,19 @@ async function maybeAutoStartTour() {
                 (bk.omitidos || []).forEach((o) => { if (o && o.v) pasarALinea(o.v, notas[claveDe(o.v)]); });
                 if (uiNuevas) await storeSet(CLAVE_NOTAS, notas);
             } catch (err) { console.warn('Backlog: no se pudo pasar el usuario de ingreso a su línea', err); }
+            // Fecha de ingreso vacía: se toma de la nomenclatura de Observaciones (una vez por versión: fiS = versión de la que se tomó). Si ya estaba puesta
+            // no se toca; si después se cambia o se borra a mano, queda lo del usuario.
+            try {
+                let fiNuevas = 0;
+                items.forEach((it) => {
+                    const n = notas[it.k] || (it.kSol && notas[it.kSol]) || null, ver = String(it.v.version || '');
+                    if (n && (n.fi || n.fiS === ver)) return;
+                    const fi = fechaNomenclatura(it.v.obs);
+                    if (!fi) return;
+                    notas = Object.assign({}, notas, { [it.k]: Object.assign({}, n || {}, { fi, fiS: ver }) }); fiNuevas++;
+                });
+                if (fiNuevas) await storeSet(CLAVE_NOTAS, notas);
+            } catch (err) { console.warn('Backlog: no se pudo tomar la fecha de ingreso de Observaciones', err); }
             items.forEach((it) => { it.sug = sugerir(it); it.cc = CcBacklog.motivos(it.v, it.tipo); });
             await revisarCambiosDeEstado(items);
             // Autorizados del backlog: los autorizados del mes en SAP (todos venían de esta lista: backlog o solicitud del mes) y
@@ -19075,7 +19099,7 @@ async function maybeAutoStartTour() {
                     if (!fa) return;
                     [claveDe(v), v.codigo && v.sol ? `${v.planta}|S${String(v.sol).trim()}` : ''].filter(Boolean).forEach((k) => {
                         const n = notas[k];
-                        if (!n || (!n.t && !n.c && !n.cv && !n.ui && !n.fi)) return;
+                        if (!n || (!n.t && !n.c && !n.cv && !n.ui && !n.fi && !n.fiS)) return;
                         if (n.f && Date.parse(n.f) > fa) return;
                         notas = Object.assign({}, notas); delete notas[k]; notasCambiadas = true;
                     });
