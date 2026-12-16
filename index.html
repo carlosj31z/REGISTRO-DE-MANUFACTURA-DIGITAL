@@ -13511,6 +13511,7 @@ async function maybeAutoStartTour() {
         // Desde cuándo rige (Carlos, 11/12/2026): los autorizados hasta el 10/12 ya se reportaron a gerencia y no cambian.
         const SOL_PROPIA_DESDE = dayjs('2026-12-11T00:00:00');
         const DUP_SUSP_DESDE = dayjs('2026-12-15T00:00:00');
+        const REEMP_POSTERIOR_DESDE = dayjs('2026-12-16T00:00:00');
         function fechaSolicitudPropia(v, ant) {
             const f = v && v.fSol;
             if (!f || !f.isValid || !f.isValid()) return null;
@@ -17580,7 +17581,16 @@ async function maybeAutoStartTour() {
             const vivos = new Map();
             [...ultimas].filter((v) => (v.estado === 'AUTORIZADO' || v.estado === 'INGRESADO') && claveMat(v)).sort((a, b) => (a.estado === 'AUTORIZADO' ? 0 : 1) - (b.estado === 'AUTORIZADO' ? 0 : 1))
                 .forEach((v) => { const k = claveMat(v); if (!vivos.has(k)) vivos.set(k, v); });
-            const reemplazoDe = (v) => { const k = claveMat(v), w = k ? vivos.get(k) : null; return w && String(w.codigo) !== String(v.codigo) ? w : null; };
+            // Desde el corte REEMP_POSTERIOR_DESDE (caso GRAVAMIN 50mg TAB 380 kg SALA 2, 2202506886): solo lo reemplaza un master
+            // registrado DESPUÉS que él. Un master que ya existía (otro tamaño de lote, otra línea: 190 kg, Argentec/Blipack) es otra
+            // presentación del mismo material, no su reemplazo, y el Suspendido sigue pendiente.
+            const vivosTodos = new Map();
+            [...ultimas].filter((v) => (v.estado === 'AUTORIZADO' || v.estado === 'INGRESADO') && claveMat(v)).sort((a, b) => (a.estado === 'AUTORIZADO' ? 0 : 1) - (b.estado === 'AUTORIZADO' ? 0 : 1))
+                .forEach((v) => { const k = claveMat(v); if (!vivosTodos.has(k)) vivosTodos.set(k, []); vivosTodos.get(k).push(v); });
+            const soloPosterior = !fin.isBefore(REEMP_POSTERIOR_DESDE);
+            const reemplazoDe = (v) => { const k = claveMat(v); if (!k) return null;
+                if (!soloPosterior) { const w = vivos.get(k); return w && String(w.codigo) !== String(v.codigo) ? w : null; }
+                return (vivosTodos.get(k) || []).find((w) => String(w.codigo) !== String(v.codigo) && msReg(w) > msReg(v)) || null; };
             const reemplazados = [];
             // Ingresados pendientes: solo la última versión de su master (pedido de Carlos, 16/11/2026), para que backlog + mes
             // vigente sumen lo mismo que los Ingresados del Resumen y de la hoja «Última versión» del portal.
