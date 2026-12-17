@@ -19043,11 +19043,28 @@ async function maybeAutoStartTour() {
                 (bk.omitidos || []).forEach((o) => { if (o && o.v) pasarALinea(o.v, notas[claveDe(o.v)]); });
                 if (uiNuevas) await storeSet(CLAVE_NOTAS, notas);
             } catch (err) { console.warn('Backlog: no se pudo pasar el usuario de ingreso a su línea', err); }
-            // Fecha de ingreso vacía: se toma de la nomenclatura de Observaciones (una vez por versión: fiS = versión de la que se tomó). Si ya estaba puesta
-            // no se toca; si después se cambia o se borra a mano, queda lo del usuario.
+            // Fecha de ingreso vacía de un Ingresado: se toma de la nomenclatura de Observaciones (una vez por versión: fiS = versión de la
+            // que se tomó). Si ya estaba puesta no se toca; si después se cambia o se borra a mano, queda lo del usuario. Suspendidos y
+            // Solicitados no la toman; la que se les puso sola (fiS, igual a la nomenclatura, nunca anotada a mano) se quita.
             try {
                 let fiNuevas = 0;
+                const aMano = (n) => (Array.isArray(n.h) ? n.h : []).some((x) => x && x[2] === 'Fecha de ingreso');
+                const deIngresados = new Set(items.filter((it) => it.tipo === 'Ingresado').flatMap((it) => [it.k, it.kSol]).filter(Boolean));
                 items.forEach((it) => {
+                    if (it.tipo === 'Ingresado') return;
+                    [it.k, it.kSol].filter(Boolean).forEach((k) => {
+                        const n = notas[k];
+                        if (deIngresados.has(k)) return;
+                        if (!n || !n.fiS) return;
+                        const nueva = Object.assign({}, n); delete nueva.fiS;
+                        if (n.fi && !aMano(n) && n.fi === fechaNomenclatura(it.v.obs)) delete nueva.fi;
+                        notas = Object.assign({}, notas);
+                        if (Object.keys(nueva).length) notas[k] = nueva; else delete notas[k];
+                        fiNuevas++;
+                    });
+                });
+                items.forEach((it) => {
+                    if (it.tipo !== 'Ingresado') return;
                     const n = notas[it.k] || (it.kSol && notas[it.kSol]) || null, ver = String(it.v.version || '');
                     if (n && (n.fi || n.fiS === ver)) return;
                     const fi = fechaNomenclatura(it.v.obs);
