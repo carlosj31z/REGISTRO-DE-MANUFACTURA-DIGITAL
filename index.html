@@ -19530,6 +19530,11 @@ async function maybeAutoStartTour() {
             const foco = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-bkl-buscar]');
             const selIni = foco ? document.activeElement.selectionStart : null, selFin = foco ? document.activeElement.selectionEnd : null;
             const sinRmd = modelo.sinRmdProg.P1 + modelo.sinRmdProg.P2;
+            // Repintar recrea los recuadros de las tablas: sin esto vuelven a su inicio (scrollTop 0) cada vez que otra persona
+            // guarda algo o llegan datos nuevos, y la página «se regresa al inicio» mientras se baja por el backlog.
+            const posiciones = guardarPosiciones(cont);
+            const firma = JSON.stringify([{ ...vista, mostrar: 0 }, autFil, autCx, autDesde, ccSit]);
+            const mismaVista = firma === firmaVista; firmaVista = firma;
             cont.innerHTML = `
                 ${htmlSelectsCabecera(pendTodos)}<datalist id="bklUsuarios">${[...new Set([...nombres(), ...pendTodos.map((it) => String(uiDe(it)).trim()).filter(Boolean)])].map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
                 ${htmlFranja(pendTodos)}
@@ -19543,8 +19548,31 @@ async function maybeAutoStartTour() {
                 ${sinRmd ? `<p class="bkl-leer">${plural(sinRmd, 'etapa del Programa de producción no tiene', 'etapas del Programa de producción no tienen')} RMD en SAP (ver Producción): no están en esta lista.</p>` : ''}
                 ${htmlAutorizados()}
                 ${htmlSeguimiento()}`;
-            if (foco) { const b = cont.querySelector('[data-bkl-buscar]'); if (b) { b.focus(); const L = b.value.length; b.setSelectionRange(Math.min(selIni ?? L, L), Math.min(selFin ?? L, L)); } }
+            restaurarPosiciones(cont, posiciones, mismaVista);
+            if (foco) { const b = cont.querySelector('[data-bkl-buscar]'); if (b) { b.focus({ preventScroll: true }); const L = b.value.length; b.setSelectionRange(Math.min(selIni ?? L, L), Math.min(selFin ?? L, L)); } }
             if (window.bklCabecerasFijas) window.bklCabecerasFijas();
+        }
+        // Posición de cada recuadro de tabla (por sección y orden dentro de ella) y de la página, para dejarlos igual tras repintar.
+        let firmaVista = '';
+        const claveCaja = (c) => (c.closest('.bkl-zona-pend') ? 'pend' : c.closest('.bkl-autsec') ? 'aut' : c.closest('.bkl-ccsec') ? 'cc' : 'otro');
+        function guardarPosiciones(cont) {
+            const cajas = {}, n = {};
+            cont.querySelectorAll('.bkl-tabla-scroll').forEach((c) => { const k = claveCaja(c), i = n[k] = (n[k] || 0) + 1;
+                cajas[`${k}${i}`] = { t: c.scrollTop, l: c.scrollLeft, alta: c.classList.contains('alta'), cabe: c.classList.contains('cabe') }; });
+            return { cajas, y: window.scrollY, x: window.scrollX };
+        }
+        function restaurarPosiciones(cont, p, mismaVista) {
+            const n = {};
+            cont.querySelectorAll('.bkl-tabla-scroll').forEach((c) => { const k = claveCaja(c), i = n[k] = (n[k] || 0) + 1, a = p.cajas[`${k}${i}`];
+                if (!a) return;
+                // La misma clase que tenía (alta/cabe) desde el primer cuadro: así la página no cambia de alto mientras se mide.
+                if (a.alta) c.classList.add('alta'); else if (a.cabe) c.classList.add('cabe');
+                // Con otros filtros u otra búsqueda las tablas empiezan arriba; si no, quedan donde estaban.
+                if (!mismaVista) return;
+                if (a.t) c.scrollTop = a.t;
+                if (a.l) c.scrollLeft = a.l;
+            });
+            if (Math.abs(window.scrollY - p.y) > 1 || Math.abs(window.scrollX - p.x) > 1) window.scrollTo(p.x, p.y);
         }
 
         // ---------- Guardar ----------
@@ -21182,9 +21210,13 @@ async function maybeAutoStartTour() {
             tab.querySelectorAll('.bkl-tabla-scroll').forEach((caja) => {
                 const t = caja.querySelector('table'); if (!t || !caja.clientWidth) return;
                 if (ro && !caja.dataset.obs) { caja.dataset.obs = '1'; ro.observe(caja); }
-                caja.classList.remove('alta'); caja.classList.add('cabe');
-                const cabe = t.offsetWidth <= caja.clientWidth + 1;
-                if (!cabe) { caja.classList.remove('cabe'); caja.classList.add('alta'); }
+                // Se mide sin cambiar la clase: pasar un momento a .cabe (overflow visible) devolvía el recuadro a su inicio en cada
+                // cambio de tamaño (en el celular, cada vez que aparece o se esconde la barra del navegador al desplazarse).
+                // En .alta el ancho útil incluye el de la barra de desplazamiento vertical, que en .cabe no existe.
+                const alta = caja.classList.contains('alta');
+                const ancho = alta ? caja.offsetWidth - 2 * caja.clientLeft : caja.clientWidth;
+                const cabe = t.offsetWidth <= ancho + 1;
+                if (cabe !== caja.classList.contains('cabe') || cabe === alta) { caja.classList.toggle('cabe', cabe); caja.classList.toggle('alta', !cabe); }
             });
         }
         function pedir() { if (!pendiente) { pendiente = true; requestAnimationFrame(ajustar); } }
