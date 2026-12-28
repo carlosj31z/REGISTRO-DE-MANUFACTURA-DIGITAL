@@ -2218,20 +2218,22 @@
                 <table class="w-full text-xs table-fixed" id="tablaPendientes">
     <colgroup>
         <col style="width:6%">
-        <col style="width:10%">
-        <col style="width:24%">
         <col style="width:9%">
+        <col style="width:18%">
         <col style="width:11%">
-        <col style="width:16%">
+        <col style="width:8%">
+        <col style="width:9%">
+        <col style="width:14%">
         <col style="width:11%">
         <col style="width:7%">
-        <col style="width:6%">
+        <col style="width:7%">
     </colgroup>
     <thead class="sticky top-0 z-10">
     <tr class="text-left uppercase text-[10px] tracking-wider">
         <th class="py-2" data-filtro="filtroPlantaProd">Planta</th>
         <th class="py-2">Material</th>
         <th class="py-2">Descripción</th>
+        <th class="py-2" title="Flujo de revisión de Producción en SAP (jefe y gerente). Llega con «Enviar a Status RMD» desde el portal.">Producción Estado</th>
         <th class="py-2" data-filtro="filtroAreaProd">Área</th>
         <th class="py-2">
             <div class="flex items-center gap-1">
@@ -2800,6 +2802,12 @@
         #tab-backlog .bkl-prod-est.env { color:rgb(var(--copper-rgb)); border-color:rgb(var(--copper-rgb) / .45); background:rgb(var(--copper-rgb) / .12); }
         #tab-backlog .bkl-prod-est.rec { color:rgb(var(--danger-rgb)); border-color:rgb(var(--danger-rgb) / .45); background:rgb(var(--danger-rgb) / .12); }
         #tab-backlog .bkl-tabla td.prod-est { white-space:nowrap; }
+        /* Misma etiqueta en la tabla de Producción (28/12/2026) */
+        #tablaPendientes .prod-est-chip { display:inline-flex; align-items:center; font-size:10.5px; font-weight:700; letter-spacing:.03em; padding:2px 8px; border-radius:999px; border:1px solid var(--card-border-highlight); color:var(--slate-300); max-width:100%; white-space:normal; line-height:1.3; border-radius:10px; }
+        #tablaPendientes .prod-est-chip.apr { color:rgb(var(--ok-rgb)); border-color:rgb(var(--ok-rgb) / .45); background:rgb(var(--ok-rgb) / .12); }
+        #tablaPendientes .prod-est-chip.env { color:rgb(var(--copper-rgb)); border-color:rgb(var(--copper-rgb) / .45); background:rgb(var(--copper-rgb) / .12); }
+        #tablaPendientes .prod-est-chip.rec { color:rgb(var(--danger-rgb)); border-color:rgb(var(--danger-rgb) / .45); background:rgb(var(--danger-rgb) / .12); }
+        #tablaPendientes .prod-est-pie { display:block; margin-top:3px; font-size:10.5px; color:var(--slate-400); }
         #tab-backlog .bkl-tabla td.prod-est .pie { display:block; margin-top:3px; font-size:10.5px; white-space:normal; max-width:150px; }
 
         /* Lista */
@@ -8177,6 +8185,53 @@ async function downloadPlanProduccionFromCloud() {
             }
             return (e.rmd && detallePorRmd.get('R' + e.rmd)) || (!e.rmd && e.sol && detallePorRmd.get('S' + e.sol)) || null;
         }
+        // ---- «Producción Estado» en la tabla de Producción (28/12/2026, como en BACKLOG) ----
+        // El estado del flujo de revisión de Producción en SAP (PENDIENTE, ENVIADO, APROBADO, RECHAZADO) del RMD que decide la
+        // etapa: la columna «Producción Estado» del maestro y, si Producción lo devolvió, el flujo (val_flujo_produccion) con jefe,
+        // fecha de envío al jefe y motivo. Llega con «Enviar a Status RMD» desde el portal.
+        let flujoProduccionGuardado = null, flujoProdIdx = null, flujoProdIdxRef = null;
+        function flujoDeRmd(rmd, version) {
+            if (flujoProdIdxRef !== flujoProduccionGuardado || !flujoProdIdx) {
+                flujoProdIdx = new Map();
+                const fe = (t) => { const d = t ? dayjs(t) : null; return d && d.isValid() ? d : null; };
+                ((flujoProduccionGuardado && Array.isArray(flujoProduccionGuardado.items)) ? flujoProduccionGuardado.items : []).forEach((x) => {
+                    if (!Array.isArray(x) || !String(x[0] || '').trim()) return;
+                    const est = String(x[5] || '').trim();
+                    flujoProdIdx.set(`R${String(x[0]).trim()}|${Number(x[2]) || 0}`, { est, rech: /DEVUEL|RECHAZ/i.test(est), jefe: x[6] || '', ger: x[7] || '', fJefe: fe(x[8]), fRech: fe(x[9]), porRech: x[10] || '', motRech: x[11] || '' });
+                });
+                flujoProdIdxRef = flujoProduccionGuardado;
+            }
+            return rmd ? flujoProdIdx.get(`R${String(rmd).trim()}|${Number(version) || 0}`) || null : null;
+        }
+        function prodEstadoDeEtapa(f) {
+            const vacio = { txt: '', cls: '', por: '', flujo: null };
+            if (!f || !f.d || !Array.isArray(f.d.candidatos) || !f.d.candidatos.length) return vacio;
+            const c = candidatoDelChip(f.d);
+            if (!c || c.sinRmd) return vacio;
+            const fila = filaDetalleDeEntrada(c), fl = flujoDeRmd(c.rmd, c.version);
+            let t = String((fila && fila.produccionEstado) || '').trim().toUpperCase();
+            if (fl && fl.rech && !/RECHAZ/.test(t)) t = t ? `${t} (RECHAZADO)` : 'RECHAZADO';
+            if (!t && fl && fl.est) t = String(fl.est).toUpperCase();
+            if (!t) return vacio;
+            let cls = '', por = '';
+            if (/RECHAZ|DEVUEL/.test(t)) { cls = 'rec'; por = 'Producción lo rechazó (jefe o gerente)'; }
+            else if (/APROB/.test(t)) { cls = 'apr'; por = 'Aprobado por el jefe y el gerente de Producción'; }
+            else if (/ENVIAD/.test(t)) { cls = 'env'; por = 'En el flujo de Producción: falta la aprobación del jefe o del gerente'; }
+            else if (/PEND/.test(t)) por = 'Aún no se envía a Producción para su aprobación';
+            return { txt: t, cls, por, flujo: fl };
+        }
+        function htmlProdEstadoEtapa(f) {
+            const esc = escapeHtmlRmdConfig, pe = prodEstadoDeEtapa(f);
+            if (!pe.txt) return '<span class="text-slate-500" title="Sin dato: llega de SAP con «Enviar a Status RMD» desde el portal">—</span>';
+            const fl = pe.flujo, fmt = (d) => d.format('DD/MM/YYYY');
+            const jf = fl && fl.jefe ? `Jefe: ${fl.jefe}${fl.fJefe ? ` · enviado el ${fmt(fl.fJefe)}` : ''}` : '';
+            const jfCorto = fl && fl.jefe ? `${fl.jefe}${fl.fJefe ? ` · ${fl.fJefe.format('DD/MM')}` : ''}` : '';
+            const tit = [pe.por || pe.txt, jf, fl && fl.ger ? `Gerente: ${fl.ger}` : '',
+                fl && fl.rech && (fl.fRech || fl.porRech) ? `Rechazado${fl.fRech ? ` el ${fmt(fl.fRech)}` : ''}${fl.porRech ? ` por ${fl.porRech}` : ''}` : '',
+                fl && fl.rech && fl.motRech ? `Motivo: ${fl.motRech}` : ''].filter(Boolean).join('\n');
+            const pie = pe.cls === 'env' ? 'Falta jefe o gerente' : (pe.cls === 'rec' ? 'Devuelto por Producción' : '');
+            return `<span class="prod-est-chip ${pe.cls}" title="${esc(tit)}">${esc(pe.txt)}</span>${pie ? `<span class="prod-est-pie">${pie}</span>` : ''}${jfCorto && pe.cls !== 'apr' ? `<span class="prod-est-pie">${esc(jfCorto)}</span>` : ''}`;
+        }
         // ---- Quién autorizó (pedido de CINTIA, 04/11/2026) ----
         // En las etapas autorizadas el Estatus dice AUTORIZADO y el Responsable es quien la autorizó en SAP («Usuario
         // Autorización» del RMD), con el nombre corto que usa el área: inicial del nombre y primer apellido (CJESUSZ → CJESUS).
@@ -8390,7 +8445,7 @@ async function downloadPlanProduccionFromCloud() {
                 // Script v1.183.0+: el flujo de Producción de los Ingresados (jefe, gerente, fecha de envío al jefe y rechazos) para el
                 // Excel del backlog (pedido de Carlos, 04/12/2026). Con un script anterior se conserva el último recibido.
                 if (msg.flujoProd && Array.isArray(msg.flujoProd.items)) {
-                    try { await storeSet('val_flujo_produccion', { v: 1, generado: msg.flujoProd.generado || msg.generado || new Date().toISOString(), items: msg.flujoProd.items }); }
+                    try { flujoProduccionGuardado = { v: 1, generado: msg.flujoProd.generado || msg.generado || new Date().toISOString(), items: msg.flujoProd.items }; await storeSet('val_flujo_produccion', flujoProduccionGuardado); }
                     catch (err) { console.error('Flujo de Producción:', err); }
                 }
                 // Script v1.196.0+ (Carlos, 11/12/2026): V°B° de las versiones FASE 2 contados en el portal con el avión, para la hoja
@@ -8706,6 +8761,7 @@ async function downloadPlanProduccionFromCloud() {
             // Las autorizaciones a mano de Forecast también se leen aquí (antes en loadForecastData, en paralelo con la primera
             // validación): si llegaban DESPUÉS de que la validación de Producción revisara las caducadas, volvían a la memoria y
             // se daban por caducadas dos veces (aviso y anotación en el historial repetidos).
+            storeGet('val_flujo_produccion').then((g) => { flujoProduccionGuardado = g || null; if (g) refiltrarTablaPendientes(); }).catch(() => null);
             const [ma, mm, re, flags, rd, es, rp, cs, ops, traz, fim, maf, mmf] = await Promise.all([
                 storeGet('val_manual_autorizados'),
                 storeGet('val_manual_autorizados_meta'),
@@ -9864,13 +9920,13 @@ async function downloadPlanProduccionFromCloud() {
             const ops = visibles.filter(f => f.estado === 'opsap');
             const etapas = visibles.filter(f => f.estado !== 'opsap');
             const nOps = ops.reduce((t, f) => t + f.opsSinRmd.length, 0);
-            const filaOps = nOps ? `<tr class="fila-ops-resumen"><td colspan="9" class="py-1.5">
+            const filaOps = nOps ? `<tr class="fila-ops-resumen"><td colspan="10" class="py-1.5">
                     <button type="button" onclick="toggleOpsSinRmd()" class="ops-resumen-btn" aria-expanded="${mostrarOpsSinRmd}">
                         <span class="op-sin-rmd-tag">OP sin RMD</span> ${plural(nOps, 'orden de producción de SAP', 'órdenes de producción de SAP')} sin RMD autorizado (${plural(ops.length, 'material', 'materiales')})
                         <span class="ops-resumen-accion">${mostrarOpsSinRmd ? 'Ocultar' : 'Ver'}</span></button></td></tr>` : '';
 
             if (!etapas.length && !nOps) {
-                body.innerHTML = `<tr><td colspan="9" class="text-center text-slate-500 py-6 text-xs">Ninguna etapa coincide con el filtro/búsqueda actual.</td></tr>`;
+                body.innerHTML = `<tr><td colspan="10" class="text-center text-slate-500 py-6 text-xs">Ninguna etapa coincide con el filtro/búsqueda actual.</td></tr>`;
                 return;
             }
             const esc = escapeHtmlRmdConfig;
@@ -9881,6 +9937,7 @@ async function downloadPlanProduccionFromCloud() {
                     <td class="whitespace-nowrap py-2 text-slate-300">${plantaCelda(f)}</td>
                     <td class="whitespace-nowrap py-2">${htmlMaterialEtapa(f, 'mat-code')}</td>
                     <td class="text-slate-200 py-2">${esc(f.descripcion || '-')}${f.fueraPrograma ? '<span class="etapa-para" title="Estuvo en un programa de este mes; la última carga del Programa de Producción ya no lo trae">Programa anterior</span>' : ''}${htmlProductosDeEtapa(f)}${typeof Caracterizacion !== 'undefined' ? Caracterizacion.chipProduccion(f) : ''}</td>
+                    <td class="py-2 prod-est-celda">${htmlProdEstadoEtapa(f)}</td>
                     <td class="text-slate-400 py-2">${esc(f.areas || '')}</td>
                     <td class="whitespace-nowrap py-2">${htmlFechaInicioEtapa(f)}</td>
                     <td class="py-2">${c.etapa}</td>
@@ -9889,7 +9946,7 @@ async function downloadPlanProduccionFromCloud() {
                     <td class="py-2">${c.accion}</td>
                 </tr>`;
             };
-            body.innerHTML = htmlFilasConAutorizadasPorFecha(etapas, 'produccion', 9, filaHtml, !!String(validacionBusqueda || '').trim()) + filaOps + (mostrarOpsSinRmd ? ops.map(filaOpsSinRmdHtml).join('') : '');
+            body.innerHTML = htmlFilasConAutorizadasPorFecha(etapas, 'produccion', 10, filaHtml, !!String(validacionBusqueda || '').trim()) + filaOps + (mostrarOpsSinRmd ? ops.map(filaOpsSinRmdHtml).join('') : '');
 
             // El Estatus guardado manda sobre lo que el navegador haya dejado seleccionado.
             body.querySelectorAll('select[id^="estatus_"]').forEach(sel => {
@@ -9912,6 +9969,7 @@ async function downloadPlanProduccionFromCloud() {
                 <td class="whitespace-nowrap py-2 text-slate-300">${esc(p.plantas || '—')}</td>
                 <td class="whitespace-nowrap py-2"><span class="mat-code">${esc(p.material)}</span></td>
                 <td class="text-slate-200 py-2">${esc(p.descripcion || '-')}</td>
+                <td class="py-2"></td>
                 <td class="text-slate-400 py-2">${esc(p.areas || '')}</td>
                 <td class="whitespace-nowrap py-2"><div class="fecha-inicio"><span class="fecha-inicio-valor">${p.fechaProxima ? dayjs(p.fechaProxima).format('YYYY-MM-DD') : '-'}</span>${urgenciaInicioHtml(p.fechaProxima)}</div></td>
                 <td class="py-2" colspan="3"><div class="flex flex-col gap-1">${p.opsSinRmd.map(o => htmlOpSinRmd(o, false)).join('')}</div></td>
@@ -10433,7 +10491,7 @@ async function downloadPlanProduccionFromCloud() {
             const fc = origen === 'forecast';
             const base = fc
                 ? { 'Planta': f.centros || '', 'Material': (f.codigosRmd || [f.codigo]).join(', '), 'Descripción': f.descripcion || '', 'Mes(es)': (f.meses || []).join(', ') }
-                : { 'Planta': f.plantas || (currentPlanta === 'planta1' ? 'ATE' : currentPlanta === 'planta2' ? 'LIMA' : ''), 'Material': (f.codigosRmd || [f.codigo]).join(', '), 'Descripción': f.descripcion || '', 'Área': f.areas || '',
+                : { 'Planta': f.plantas || (currentPlanta === 'planta1' ? 'ATE' : currentPlanta === 'planta2' ? 'LIMA' : ''), 'Material': (f.codigosRmd || [f.codigo]).join(', '), 'Descripción': f.descripcion || '', 'Producción Estado': prodEstadoDeEtapa(f).txt, 'Área': f.areas || '',
                     'Inicio de producción': f.fechaProxima ? dayjs(f.fechaProxima).format('YYYY-MM-DD') : '' };
             const situacion = f.estado === 'sap' ? 'AUTORIZADO' : (f.estado === 'autorizado' ? 'AUTORIZADO A MANO' : '');
             return Object.assign(base, {
@@ -10453,7 +10511,7 @@ async function downloadPlanProduccionFromCloud() {
             const datos = filas.map(f => filaExcelDeEtapa(f, origen));
             const headers = Object.keys(datos[0]);
             const ws = XLSX.utils.json_to_sheet(datos, { header: headers });
-            const anchos = { 'Planta': 10, 'Material': 13, 'Descripción': 44, 'Área': 16, 'Mes(es)': 22, 'Inicio de producción': 13, 'Etapa pendiente': 16, 'Estatus': 19, 'Responsable': 12,
+            const anchos = { 'Planta': 10, 'Material': 13, 'Descripción': 44, 'Producción Estado': 16, 'Área': 16, 'Mes(es)': 22, 'Inicio de producción': 13, 'Etapa pendiente': 16, 'Estatus': 19, 'Responsable': 12,
                 'Estado en SAP': 14, 'RMD': 13, 'Versión': 8, 'Antigüedad (días)': 10, 'Para los productos': 26, 'Observación': 60, 'Fase': 9, 'Backlog o del mes': 16 };
             ws['!cols'] = headers.map(h => ({ wch: anchos[h] || 12 }));
             ws['!autofilter'] = { ref: `A1:${XLSX.utils.encode_col(headers.length - 1)}${datos.length + 1}` };
