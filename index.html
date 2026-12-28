@@ -5503,10 +5503,10 @@ function containsExcludedTermPlanta2(text) {
             const m = String(text).match(/(\d{1,2})\s*$/);
             return m ? m[1] : null;
         }
-// Calcula el lunes de la semana ISO dada para el año en curso
-function isoWeekMonday(weekNum) {
-    const year = dayjs().year();
-    const jan4 = dayjs(`${year}-01-04`);
+// Lunes de la semana ISO dada. Sin año, el del día de hoy.
+function isoWeekMonday(weekNum, year) {
+    const y = year || dayjs().year();
+    const jan4 = dayjs(`${y}-01-04`);
     const jan4Dow = (jan4.day() + 6) % 7; // 0=lunes
     return jan4.subtract(jan4Dow, 'day').add((weekNum - 1) * 7, 'day');
 }
@@ -5515,10 +5515,26 @@ function isoWeekMonday(weekNum) {
 // de la columna dentro del bloque semanal (0=Lunes ... 6=Domingo), sin
 // depender del valor literal de la celda (que puede venir corrupto o con
 // formatos mixtos dentro de la misma hoja).
+//
+// Año de cada semana: el número de semana no lo dice. Si el bloque trae una
+// fecha real de Excel, el lunes sale de ella; si no, se sigue el año del
+// bloque anterior se cuentan semanas (S52 -> S01 = una semana después).
+// La primera semana sin fecha real toma el año de hoy, corrido un año si es
+// S01-S05 en diciembre o S48-S53 en enero. Caso: programa ATE del 23/12/2026
+// (S52, S01, S02, S03, con fechas reales solo hasta el 03/01 y luego los
+// números de día 4..17): S01-S03 caían en enero de 2026 y la ventana desde el
+// lunes de esta semana quedaba vacía.
 function buildDateColumnMapPlanta1(headerRow, weekLabelRow, hiddenCols) {
     const dateColMap = {};
     let weekMonday = null;
     let weekStartCol = null;
+    let semanaPrevia = null;
+
+    const fechaRealDe = (v) => {
+        if (v instanceof Date) return isNaN(v) ? null : dayjs(v).startOf('day');
+        if (typeof v === 'number' && v > 20000 && v < 80000) return dayjs('1899-12-30').add(Math.floor(v), 'day');
+        return null;
+    };
 
     for (let idx = 0; idx < weekLabelRow.length; idx++) {
         if (hiddenCols.has(idx)) continue;
@@ -5526,8 +5542,30 @@ function buildDateColumnMapPlanta1(headerRow, weekLabelRow, hiddenCols) {
         const wkLabel = String(weekLabelRow[idx] || '').trim();
         if (/^S\d{1,2}$/i.test(wkLabel)) {
             const wkNum = parseInt(wkLabel.replace(/\D/g, ''), 10);
-            weekMonday = isoWeekMonday(wkNum);
+            let lunes = null;
+            for (let k = 0; k <= 6; k++) {
+                if (hiddenCols.has(idx + k)) continue;
+                const f = fechaRealDe(headerRow[idx + k]);
+                if (f) { lunes = f.subtract(k, 'day'); break; }
+            }
+            if (!lunes) {
+                if (weekMonday !== null && semanaPrevia !== null) {
+                    // Bloques seguidos: se cuenta desde el lunes del anterior
+                    // (el archivo no siempre numera como ISO: la semana del
+                    // 28/12/2026 viene como S01 y en ISO es la 53).
+                    const salto = wkNum > semanaPrevia ? wkNum - semanaPrevia : 1;
+                    lunes = weekMonday.add(7 * salto, 'day');
+                } else {
+                    const hoy = dayjs();
+                    let anio = hoy.year();
+                    if (hoy.month() === 11 && wkNum <= 5) anio += 1;
+                    else if (hoy.month() === 0 && wkNum >= 48) anio -= 1;
+                    lunes = isoWeekMonday(wkNum, anio);
+                }
+            }
+            weekMonday = lunes;
             weekStartCol = idx;
+            semanaPrevia = wkNum;
         }
 
         if (weekMonday !== null && weekStartCol !== null) {
