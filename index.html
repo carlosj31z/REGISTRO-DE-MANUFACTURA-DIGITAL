@@ -5539,7 +5539,13 @@ function buildDateColumnMapPlanta1(headerRow, weekLabelRow, hiddenCols) {
     let semanaPrevia = null;
 
     const fechaRealDe = (v) => {
-        if (v instanceof Date) return isNaN(v) ? null : dayjs(v).startOf('day');
+        // Solo fechas de verdad: los números de día 4..17 escritos en una celda
+        // con formato de fecha llegan como 04/01/1900..17/01/1900 (cellDates).
+        if (v instanceof Date) {
+            if (isNaN(v)) return null;
+            const d = dayjs(v).startOf('day');
+            return (d.year() >= 2000 && d.year() <= 2100) ? d : null;
+        }
         if (typeof v === 'number' && v > 20000 && v < 80000) return dayjs('1899-12-30').add(Math.floor(v), 'day');
         return null;
     };
