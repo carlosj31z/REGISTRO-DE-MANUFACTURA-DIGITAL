@@ -6948,7 +6948,7 @@ function buildDateColumnMapPlanta1(headerRow, weekLabelRow, hiddenCols) {
         // sin ningún salto de red por consulta (ver calcularArbolProduccion).
         const ARBOL_LOCAL_SUPABASE_URL = 'https://wjlryrqkcnvjlrdibzol.supabase.co';
         const ARBOL_LOCAL_SUPABASE_ANON_KEY = 'sb_publishable_2Qm4zOkdHeSMOYvatAyNiA_K5crlvFc';
-        const ARBOL_LOCAL_CACHE_KEY = 'arbolLocalTablasCacheV2';
+        const ARBOL_LOCAL_CACHE_KEY = 'arbolLocalTablasCacheV3'; // V3: la V2 se armó con offset sin orden (filas repetidas y faltantes)
         // 12 horas: las 4 tablas se actualizan cuando alguien vuelve a
         // exportar de SAP a esa página, no en cada sesión — un TTL moderado
         // evita repetir la descarga completa en cada carga de esta app sin
