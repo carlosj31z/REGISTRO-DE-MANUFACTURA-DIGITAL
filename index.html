@@ -6984,57 +6984,59 @@ function buildDateColumnMapPlanta1(headerRow, weekLabelRow, hiddenCols) {
             return arbolLocalClient;
         }
 
-        // Trae TODAS las filas de una tabla con paginación (limit/offset,
-        // sin depender de una columna "id" que pueda no existir con ese
-        // nombre exacto) — cada fila real es {data: {...}} según el formato
-        // confirmado de estas 4 tablas.
-        // RENDIMIENTO: antes las páginas se pedían una tras otra (cada
-        // página esperaba a la anterior), así que una tabla de 20.000 filas
-        // costaba 20 viajes de red en serie. Ahora se pide primero el total
-        // de filas (una consulta "head", sin traer datos) y luego todas las
-        // páginas en paralelo con concurrencia limitada. Si el conteo no
-        // está disponible, se vuelve al recorrido secuencial de siempre.
-        async function arbolLocalFetchAll(tabla) {
+        // Trae TODAS las filas de una tabla. Las 4 tablas tienen «id» numérico: se pagina por llave (order=id, id > último)
+        // dentro de tramos de id que se piden en paralelo. Antes se usaba offset sin orden: los offsets altos obligaban a
+        // Postgres a recorrer y descartar todo lo anterior y daban 57014 «statement timeout» (mm_bom_componentes, offset
+        // 42000, ~3 s), y sin orden las páginas podían repetir o saltarse filas. Cada pedido se reintenta; si un tramo no
+        // se puede leer, la carga falla entera (se sigue con la caché) en vez de dejar un árbol a medias.
+        // columnas: lo que se pide de cada fila (siempre con id). Por defecto «id,data».
+        async function arbolLocalPedir(consulta) {
+            let ultimoError = null;
+            for (let intento = 0; intento < 4; intento++) {
+                if (intento) await new Promise(r => setTimeout(r, 700 * intento));
+                try {
+                    const { data, error } = await consulta();
+                    if (!error) return data || [];
+                    ultimoError = error;
+                } catch (err) { ultimoError = err; }
+            }
+            throw ultimoError || new Error('sin respuesta');
+        }
+        async function arbolLocalFetchAll(tabla, columnas) {
             const client = getArbolLocalClient();
             if (!client) return [];
             const PAGE = 1000;
-            const CONCURRENCIA = 6;
+            const TRAMOS = 6;
+            const cols = columnas || 'id,data';
 
-            let total = null;
+            const extremo = async (asc) => {
+                const filas = await arbolLocalPedir(() => client.from(tabla).select('id').order('id', { ascending: asc }).limit(1));
+                return filas.length ? Number(filas[0].id) : null;
+            };
+            const [minId, maxId] = await Promise.all([extremo(true), extremo(false)]);
+            if (minId === null || maxId === null) return [];
+
+            const paso = Math.max(1, Math.ceil((maxId - minId + 1) / TRAMOS));
+            const tramos = [];
+            for (let desde = minId; desde <= maxId; desde += paso) tramos.push([desde, Math.min(desde + paso, maxId + 1)]);
+            const leerTramo = async ([desde, hasta]) => {
+                const filas = [];
+                let ultimo = desde - 1;
+                while (true) {
+                    const lote = await arbolLocalPedir(() => client.from(tabla).select(cols)
+                        .gt('id', ultimo).lt('id', hasta).order('id', { ascending: true }).limit(PAGE));
+                    for (const f of lote) filas.push(f);
+                    if (lote.length < PAGE) break;
+                    ultimo = Number(lote[lote.length - 1].id);
+                }
+                return filas;
+            };
             try {
-                const { count, error } = await client.from(tabla).select('data', { count: 'exact', head: true });
-                if (!error && Number.isInteger(count)) total = count;
-            } catch (err) { total = null; }
-
-            if (total !== null) {
-                const paginas = Math.ceil(total / PAGE);
-                const resultados = new Array(paginas);
-                let siguiente = 0, fallo = false;
-                const worker = async () => {
-                    while (!fallo && siguiente < paginas) {
-                        const i = siguiente++;
-                        const desde = i * PAGE;
-                        const { data, error } = await client.from(tabla).select('data').range(desde, desde + PAGE - 1);
-                        if (error) { console.error('arbolLocalFetchAll error (' + tabla + '):', error); fallo = true; return; }
-                        resultados[i] = data || [];
-                    }
-                };
-                await Promise.all(Array.from({ length: Math.min(CONCURRENCIA, paginas) }, worker));
-                if (!fallo) return resultados.flat();
-                // Si alguna página falló, se reintenta abajo en serie para
-                // no quedarse con un árbol a medias.
+                return (await Promise.all(tramos.map(leerTramo))).flat();
+            } catch (err) {
+                console.error('arbolLocalFetchAll error (' + tabla + '):', err);
+                throw err;
             }
-
-            let desde = 0, todas = [];
-            while (true) {
-                const { data, error } = await client.from(tabla).select('data').range(desde, desde + PAGE - 1);
-                if (error) { console.error('arbolLocalFetchAll error (' + tabla + '):', error); break; }
-                const lote = data || [];
-                todas = todas.concat(lote);
-                if (lote.length < PAGE) break;
-                desde += PAGE;
-            }
-            return todas;
         }
 
         function arbolLocalDeduplicar(filas, columnasClave) {
@@ -7099,7 +7101,8 @@ function buildDateColumnMapPlanta1(headerRow, weekLabelRow, hiddenCols) {
                             arbolLocalFetchAll('mm_bom'),
                             arbolLocalFetchAll('mm_bom_componentes'),
                             arbolLocalFetchAll('mm_vfab'),
-                            arbolLocalFetchAll('mm_materiales')
+                            // Del maestro de materiales solo hace falta el estado de cada material (~30 KB por página en vez de ~2 MB).
+                            arbolLocalFetchAll('mm_materiales', 'id,m:data->>Material,e:data->>"Estado mat.todos ce"')
                         ]);
                         if (!bomRaw.length || !compRaw.length) return null; // sin datos suficientes: se cae al respaldo remoto
 
@@ -7107,7 +7110,7 @@ function buildDateColumnMapPlanta1(headerRow, weekLabelRow, hiddenCols) {
                         const comp = arbolLocalAColumnasYFilas(arbolLocalDeduplicar(compRaw.map(r => r.data), ['Material', 'Lista mat.alternat.', 'Núm.posición', 'Posición alternativa', 'Componente']));
                         const vfab = arbolLocalAColumnasYFilas(arbolLocalDeduplicar(vfabRaw.map(r => r.data), ['Material', 'Lista mat.alternat.', 'Centro', 'Versión fabricación']));
                         const mmEstadoMap = {};
-                        mmRaw.map(r => r.data).forEach(row => { if (row && row['Material']) mmEstadoMap[String(row['Material'])] = row['Estado mat.todos ce']; });
+                        mmRaw.forEach(row => { if (row && row.m) mmEstadoMap[String(row.m)] = row.e; });
 
                         datosMotor = {
                             BOM_ROWS: bom.filas, BOM_COLUMNS: bom.columnas,
