@@ -13,6 +13,7 @@ const CLAVES = {
   flujo: 'val_flujo_produccion',
 };
 const REVISAR_CADA_MS = 60 * 1000;
+const ESPERA_MAX_MS = 4000; // primera carga lenta: se responde sin datos y la carga sigue para el próximo mensaje
 const PLANTAS = { P1: 'ATE', P2: 'LIMA', ATE: 'ATE', LIMA: 'LIMA' };
 export const ETAPAS = ['FABRICACION', 'ENVASE', 'RECUBRIMIENTO', 'INSPECCION', 'ACONDICIONADO'];
 const NO_CUENTAN = new Set(['CANCELADO', 'SOLICITUD RECHAZADA']);
@@ -33,48 +34,57 @@ function descomprimir(v) {
   return v;
 }
 
-let cache = { revisado: 0, fechas: {}, valores: {}, indice: null, promesa: null };
+const vacia = () => ({ revisado: 0, fechas: {}, valores: {}, indice: null, promesa: null, esperaHasta: 0 });
+let cache = vacia();
 
 /** Vacía la memoria (para las pruebas). */
 export function olvidarDatos() {
-  cache = { revisado: 0, fechas: {}, valores: {}, indice: null, promesa: null };
+  cache = vacia();
 }
 
-async function refrescar() {
+async function refrescar(c) {
   const nombres = Object.values(CLAVES);
   const filas = await sb(`rmd_dashboard_kv?select=key,updated_at&key=in.(${nombres.join(',')})`);
   const fechas = Object.fromEntries((filas || []).map((f) => [f.key, f.updated_at || '']));
-  const cambiaron = nombres.filter((k) => fechas[k] && (fechas[k] !== cache.fechas[k] || !(k in cache.valores)));
+  const cambiaron = nombres.filter((k) => fechas[k] && (fechas[k] !== c.fechas[k] || !(k in c.valores)));
   if (cambiaron.length) {
     const leidas = await Promise.all(cambiaron.map(async (k) => {
       const [f] = await sb(`rmd_dashboard_kv?select=value,updated_at&key=eq.${k}`);
       return [k, f ? descomprimir(f.value) : null];
     }));
-    for (const [k, v] of leidas) cache.valores[k] = v;
-    cache.indice = construirIndice(cache.valores, fechas);
-  } else if (!cache.indice) {
-    cache.indice = construirIndice(cache.valores, fechas);
+    for (const [k, v] of leidas) c.valores[k] = v;
+    c.indice = construirIndice(c.valores, fechas);
+  } else if (!c.indice) {
+    c.indice = construirIndice(c.valores, fechas);
   }
-  cache.fechas = fechas;
-  cache.revisado = Date.now();
-  return cache.indice;
+  c.fechas = fechas;
+  c.revisado = Date.now();
+  return c.indice;
 }
 
 /**
  * Índice de los datos (o null si no hay datos de SAP en Status RMD). Se revisa como mucho una vez por minuto si algo
- * cambió (una consulta liviana con las fechas) y solo se baja lo que cambió.
+ * cambió (una consulta liviana con las fechas) y solo se baja lo que cambió. Con datos en memoria no se espera esa
+ * revisión; sin datos se espera como mucho ESPERA_MAX_MS por carga.
  */
 export async function datosSap() {
-  if (cache.indice && Date.now() - cache.revisado < REVISAR_CADA_MS) return cache.indice.vacio ? null : cache.indice;
+  const util = (i) => (i && !i.vacio ? i : null);
+  if (cache.indice && Date.now() - cache.revisado < REVISAR_CADA_MS) return util(cache.indice);
   if (!cache.promesa) {
-    cache.promesa = refrescar().catch((e) => {
+    const c = cache;
+    c.esperaHasta = Date.now() + ESPERA_MAX_MS;
+    c.promesa = refrescar(c).catch((e) => {
       console.error('datos de Status RMD', e.message);
-      cache.revisado = Date.now() - REVISAR_CADA_MS + 15000; // reintenta en 15 s
-      return cache.indice;
-    }).finally(() => { cache.promesa = null; });
+      c.revisado = Date.now() - REVISAR_CADA_MS + 15000; // reintenta en 15 s
+      return c.indice;
+    }).finally(() => { c.promesa = null; });
   }
-  const indice = await cache.promesa;
-  return indice && !indice.vacio ? indice : null;
+  if (cache.indice) return util(cache.indice);
+  let reloj;
+  const plazo = new Promise((r) => { reloj = setTimeout(() => r(null), Math.max(0, cache.esperaHasta - Date.now())); });
+  const indice = await Promise.race([cache.promesa, plazo]);
+  clearTimeout(reloj);
+  return util(indice);
 }
 
 function fechaDe(x) {
