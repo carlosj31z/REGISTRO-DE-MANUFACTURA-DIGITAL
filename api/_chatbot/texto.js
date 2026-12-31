@@ -47,11 +47,12 @@ export function fonetico(w) {
 const VOCABULARIO = [
   'habilitar', 'habilitado', 'habilitacion', 'deshabilitar', 'predecesor', 'predecesores', 'depende', 'dependa', 'dependencia',
   'decimal', 'decimales', 'plantilla', 'plantillas', 'borrador', 'master', 'maestro', 'estado', 'estatus', 'status', 'version',
-  'versiones', 'vigente', 'autorizado', 'autorizada', 'ingresado', 'ingresada', 'suspendido', 'suspendida', 'cancelado', 'lote',
+  'versiones', 'vigente', 'vigentes', 'autorizado', 'autorizada', 'autorizados', 'autorizadas', 'ingresado', 'ingresada', 'ingresados',
+  'ingresadas', 'suspendido', 'suspendida', 'suspendidos', 'suspendidas', 'cancelado', 'cancelados', 'lote', 'lotes', 'ordenes',
   'orden', 'material', 'producto', 'fabricacion', 'envase', 'envasado', 'acondicionado', 'acondicionamiento', 'recubrimiento',
   'inspeccion', 'produccion', 'calidad', 'operaciones', 'casilla', 'registrar', 'registre', 'registro', 'bloqueado', 'bloqueada',
   'desbloquear', 'solicitud', 'solicitudes', 'consulta', 'problema', 'error', 'ayuda', 'gracias', 'buenos', 'buenas', 'tardes',
-  'noches', 'dias', 'hola', 'flujo', 'aprobacion', 'aprobado', 'rechazado', 'devuelto', 'jefe', 'gerente', 'descargar', 'enviar',
+  'noches', 'dias', 'hola', 'flujo', 'aprobacion', 'autorizacion', 'autorizar', 'autorizaron', 'aprobar', 'aprobado', 'aprobados', 'rechazado', 'rechazados', 'devuelto', 'devueltos', 'jefe', 'gerente', 'descargar', 'enviar',
   'cancelar', 'repetir', 'quitar', 'cambiar', 'necesito', 'quisiera', 'paso', 'pasos', 'proceso', 'menor', 'procedimiento',
   'documento', 'preguntas', 'frecuentes', 'actualizar', 'linea', 'receta', 'formula', 'rango', 'cantidad', 'enlace',
 ];

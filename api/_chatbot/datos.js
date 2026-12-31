@@ -376,6 +376,108 @@ export function cuentasDe(fams) {
   return c;
 }
 
+// ---------------------------------------------------------------- filtros, como los de la lista del portal
+
+const enFlujo = (r) => Boolean(r.ingresada && ((r.flujo && !r.flujo.devuelto) || (!r.flujo && /ENVIAD|APROB/i.test(r.produccionEstado || ''))));
+const devuelto = (r) => Boolean(r.ingresada && r.flujo && r.flujo.devuelto);
+const recientes = (f) => (a, b) => (f(b) ? f(b).getTime() : 0) - (f(a) ? f(a).getTime() : 0);
+/** Por qué se filtra: su texto, quién entra, la fecha que cuenta y el orden. */
+export const SITUACIONES = {
+  vigentes: { texto: 'con versión Autorizada', uno: 'con versión Autorizada', de: (r) => Boolean(r.vigente), fecha: (r) => r.fechaAutorizacion },
+  curso: { texto: 'con una versión Ingresada', uno: 'con una versión Ingresada', de: (r) => Boolean(r.ingresada), fecha: (r) => r.fechaIngreso },
+  aprobacion: { texto: 'en el flujo de aprobación', uno: 'en el flujo de aprobación', de: enFlujo, fecha: (r) => (r.flujo ? r.flujo.envioJefe : null), antiguos: true },
+  devueltos: { texto: 'devueltos por Producción', uno: 'devuelto por Producción', de: devuelto, fecha: (r) => (r.flujo ? r.flujo.fechaDevuelto : null) },
+  suspendidos: { texto: 'Suspendidos', uno: 'Suspendido', de: (r) => Boolean(r.suspendida), fecha: () => null },
+};
+
+/** Día de Lima (AAAA-MM-DD) de una fecha. */
+export const diaLima = (d) => (d ? d.toLocaleDateString('en-CA', { timeZone: 'America/Lima' }) : '');
+
+/** Jefes y gerentes que tienen (o tuvieron) una versión en su bandeja, para reconocer su usuario en un mensaje. */
+export function revisores(ix) {
+  if (!ix._revisores) {
+    ix._revisores = new Set();
+    for (const f of ix.flujo.values()) for (const u of [f.jefe, f.gerente]) if (u) ix._revisores.add(u.toUpperCase());
+  }
+  return ix._revisores;
+}
+
+/**
+ * Los RMD que cumplen un filtro: situación (SITUACIONES), etapas, planta, nombre del producto, revisor (jefe o gerente) y
+ * días { desde, hasta } de la fecha de esa situación.
+ */
+export function filtrar(ix, { situacion = '', etapas = [], planta = '', texto = '', revisor = '', desde = '', hasta = '' } = {}) {
+  const S = SITUACIONES[situacion] || null;
+  const linajes = texto ? buscarProducto(ix, texto, { limite: 1000 }).filter((h) => h.todos).map((h) => h.linaje) : [...ix.porLinaje.keys()];
+  const fams = [];
+  for (const l of linajes) {
+    const r = resumenFamilia(ix, l);
+    if (!r || !r.visible || !r.rmd) continue;
+    if (S && !S.de(r)) continue;
+    if (etapas.length && !etapas.includes(r.etapa)) continue;
+    if (planta && r.planta !== planta) continue;
+    if (revisor && !(r.flujo && (r.flujo.jefe.toUpperCase() === revisor || r.flujo.gerente.toUpperCase() === revisor))) continue;
+    if (desde || hasta) {
+      const dia = diaLima((S || SITUACIONES.vigentes).fecha(r));
+      if (!dia || (desde && dia < desde) || (hasta && dia > hasta)) continue;
+    }
+    fams.push(r);
+  }
+  const f = S && S.fecha;
+  fams.sort((a, b) => (f ? (S.antiguos ? -1 : 1) * recientes(f)(a, b) : 0) || porEtapaYNombre(a, b));
+  return { total: fams.length, familias: fams, cuentas: cuentasDe(fams) };
+}
+
+/** Lo que hay en el portal en este momento, en números. */
+export function panorama(ix) {
+  if (!ix._panorama) {
+    const c = Object.fromEntries(Object.keys(SITUACIONES).map((k) => [k, 0]));
+    let total = 0;
+    for (const l of ix.porLinaje.keys()) {
+      const r = resumenFamilia(ix, l);
+      if (!r || !r.visible || !r.rmd) continue;
+      total += 1;
+      for (const k of Object.keys(SITUACIONES)) if (SITUACIONES[k].de(r)) c[k] += 1;
+    }
+    const o = proximasOrdenes(ix, { limite: 1 });
+    ix._panorama = { total, ...c, ordenes: o.total, ordenesSinVigente: o.sinVigente };
+  }
+  return { ...ix._panorama, frescura: textoFrescura(ix) };
+}
+
+/**
+ * Sugerencias mientras se escribe: por el nombre del producto o por el inicio de un código de RMD, material, orden, lote o
+ * control de cambio. envia = lo que se manda al asistente al elegirla.
+ */
+export function sugerir(ix, texto, limite = 8) {
+  const v = String(texto || '').trim();
+  if (v.length < 3) return [];
+  const V = v.toUpperCase();
+  const cc = V.match(/^(\d{2})\s*-\s*(\d{1,4})/);
+  if (cc) {
+    const inicio = `${cc[1]}-${cc[2]}`;
+    return [...indiceCc(ix).keys()].filter((c) => c.startsWith(inicio)).sort().slice(0, limite)
+      .map((c) => ({ titulo: c, detalle: 'Control de cambio', etiqueta: `${buscarCc(ix, c).length} RMD`, tono: 'tenue', envia: c }))
+      .filter((s) => s.etiqueta !== '0 RMD');
+  }
+  const fila = (r, envia) => ({ ...filaLista(r), detalle: `${r.etapa} · RMD ${r.rmd}${r.planta ? ` · Planta ${r.planta}` : ''}`, envia: envia || `rmd ${r.rmd}` });
+  if (/^[A-Z]{0,2}\d[\dA-Z-]*$/.test(V)) {
+    const out = [], vistos = new Set();
+    const poner = (l, envia) => { const r = resumenFamilia(ix, l); if (r && r.visible && r.rmd && !vistos.has(l) && out.length < limite) { vistos.add(l); out.push(fila(r, envia)); } };
+    for (const [k, ls] of ix.porCodigo) if (out.length < limite && k.startsWith(V)) for (const l of ls) poner(l);
+    for (const [k, ls] of ix.porMaterial) if (out.length < limite && k.startsWith(V)) for (const l of ls) poner(l);
+    for (const o of ix.porOrden.values()) {
+      if (out.length >= limite) break;
+      if (o.orden.startsWith(V) || o.lote.startsWith(V)) {
+        out.push({ titulo: o.desc || o.material, detalle: `Orden ${o.orden}${o.lote && o.lote !== o.orden ? ` · lote ${o.lote}` : ''}`, etiqueta: o.inicio ? fmtFecha(o.inicio) : 'Orden', tono: 'curso', envia: `orden ${o.orden}` });
+      }
+    }
+    return out;
+  }
+  const hits = sinRea(buscarProducto(ix, v, { limite: 60 }).map((h) => resumenFamilia(ix, h.linaje)).filter((r) => r && r.visible));
+  return hits.slice(0, limite).map((r) => fila(r));
+}
+
 /**
  * Órdenes que inician en los próximos días, con el RMD de cada una: qué se va a fabricar y si su RMD está listo.
  * @returns {{total: number, sinVigente: number, ordenes: {op: object, fams: object[], etapas: string[]}[]}}
@@ -394,8 +496,8 @@ export function proximasOrdenes(ix, { etapas = [], texto = '', limite = 30 } = {
   return { total: todas.length, sinVigente: todas.filter((x) => !x.fams.some((r) => r.vigente)).length, ordenes: todas.slice(0, limite) };
 }
 
-/** Los RMD que nombran un control de cambio en sus Observaciones: dónde está aplicado, dónde está pendiente y dónde va en curso. */
-export function buscarCc(ix, codigo) {
+/** Controles de cambio nombrados en las Observaciones: código → versiones que lo nombran. */
+function indiceCc(ix) {
   if (!ix._porCc) {
     const m = new Map();
     for (const vs of ix.porLinaje.values()) {
@@ -410,8 +512,13 @@ export function buscarCc(ix, codigo) {
     }
     ix._porCc = m;
   }
+  return ix._porCc;
+}
+
+/** Los RMD que nombran un control de cambio en sus Observaciones: dónde está aplicado, dónde está pendiente y dónde va en curso. */
+export function buscarCc(ix, codigo) {
   const porLinaje = new Map();
-  for (const e of ix._porCc.get(codigo) || []) {
+  for (const e of indiceCc(ix).get(codigo) || []) {
     if (!porLinaje.has(e.linaje)) porLinaje.set(e.linaje, []);
     porLinaje.get(e.linaje).push(e);
   }
@@ -478,7 +585,7 @@ export function textoEstado(r) {
   } else {
     if (r.vigente) filas.push(['Vigente', `v${r.vigente.version}${r.fechaAutorizacion ? `, autorizada el ${fmtFecha(r.fechaAutorizacion)}` : ''}`]);
     else if (r.ingresada) filas.push(['Vigente', 'aún no tiene una versión Autorizada']);
-    else filas.push(['Vigente', `no tiene: está Suspendido desde la v${r.suspendida.version}`]);
+    else filas.push(['Vigente', `no tiene; la v${r.suspendida.version} está Suspendida`]);
     if (r.ingresada) {
       const fl = textoFlujo(r);
       filas.push(['En curso', `v${r.ingresada.version} Ingresada${r.fechaIngreso ? ` el ${fmtFecha(r.fechaIngreso)}` : ''}${fl ? `; ${fl}` : ''}`]);
@@ -501,11 +608,20 @@ export function textoEstado(r) {
   return { texto, tarjeta: { titulo, subtitulo: lugar, filas, etiqueta: r.chip.etiqueta, tono: r.chip.tono, rmd: r.rmd } };
 }
 
-/** Fila de una lista (explorar, búsqueda): título, detalle y etiqueta. */
-export function filaLista(r) {
+// Lo que importa de cada RMD según por qué se filtró: cuándo se autorizó o ingresó, quién lo tiene, por qué volvió.
+const DETALLE = {
+  vigentes: (r) => (r.fechaAutorizacion ? `autorizado el ${fmtFecha(r.fechaAutorizacion)}` : ''),
+  curso: (r) => (r.fechaIngreso ? `v${r.ingresada.version} ingresada el ${fmtFecha(r.fechaIngreso)}` : ''),
+  aprobacion: (r) => { const f = r.flujo || {}; return [f.jefe && `jefe ${f.jefe}`, f.envioJefe && `enviada el ${fmtFecha(f.envioJefe)}`].filter(Boolean).join(', '); },
+  devueltos: (r) => { const f = r.flujo || {}; return [f.fechaDevuelto && `el ${fmtFecha(f.fechaDevuelto)}`, f.devueltoPor && `por ${f.devueltoPor}`].filter(Boolean).join(' ') + (f.motivo ? `: ${f.motivo.replace(/\s+/g, ' ').slice(0, 90)}` : ''); },
+};
+
+/** Fila de una lista (explorar, búsqueda, filtro): título, detalle y etiqueta. */
+export function filaLista(r, { situacion = '' } = {}) {
+  const extra = DETALLE[situacion] ? DETALLE[situacion](r) : '';
   return {
     titulo: r.desc || `RMD ${r.rmd}`, rmd: r.rmd, etapa: r.etapa,
-    detalle: [`RMD ${r.rmd}`, r.planta && `Planta ${r.planta}`].filter(Boolean).join(' · '),
+    detalle: [`RMD ${r.rmd}`, r.planta && `Planta ${r.planta}`, extra].filter(Boolean).join(' · '),
     etiqueta: r.chip.etiqueta, tono: r.chip.tono,
   };
 }

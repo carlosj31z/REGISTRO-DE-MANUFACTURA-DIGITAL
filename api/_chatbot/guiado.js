@@ -12,6 +12,7 @@ import { enviarWhatsApp } from './avisos.js';
 import { plano } from './texto.js';
 import * as D from './datos.js';
 import * as L from './lote.js';
+import { filtroDe, situacionDe } from './filtro.js';
 
 const HUELLA = 'guiado-6';
 const VIDA_PASO_MS = 2 * 3600 * 1000; // una conversación a medias se olvida a las 2 h
@@ -262,7 +263,7 @@ async function registrar(quien, d) {
   if (d.flujo === 'lectura') {
     input = inputLectura(d);
   } else if (d.flujo === 'consulta') {
-    const [titulo, tipo, prioridad] = TEMAS[(d.tema || 4) - 1];
+    const [tema, tipo, prioridad] = TEMAS[(d.tema || 4) - 1], titulo = d.titulo || tema;
     input = {
       tipo, prioridad: d.op ? 'alta' : prioridad, resumen: `${titulo}${tieneUbicacion(d) ? ` - ${donde(d)}` : ''}`,
       ...u, detalle: d.descripcion, cambios: [],
@@ -292,7 +293,7 @@ async function registrar(quien, d) {
   if (d.flujo === 'lectura' && solicitud.estado === 'lista') {
     sigue = d.lectura === 'estado'
       ? 'Lo consulto en SAP y le respondo por aquí; suele tomar entre 2 y 3 minutos.'
-      : `Lo preparo desde SAP${d.fam ? ' y' : '. Primero ubico el RMD y le confirmo por aquí cuál es (descripción y versión); luego'} le envío el enlace de descarga. Suele tomar entre 2 y 4 minutos.`;
+      : `${d.lectura === 'plantilla' ? 'La' : 'Lo'} preparo desde SAP${d.fam ? ' y' : '. Primero ubico el RMD y le confirmo por aquí cuál es (descripción y versión); luego'} le envío el enlace de descarga. Suele tomar entre 2 y 4 minutos.`;
   } else if (d.flujo === 'lectura') {
     sigue = 'Documentación Técnica lo revisará y se lo enviará por aquí.';
   } else if (solicitud.estado === 'lista') {
@@ -355,7 +356,7 @@ async function resolver(o) {
   const ix = await datos();
   if (!ix) return { d: o, notas };
   const d = { ...o };
-  delete d.fam; delete d.opcFam; delete d.opcEtapas; delete d.oculto;
+  delete d.fam; delete d.opcFam; delete d.opcEtapas; delete d.oculto; delete d.ocultoDesc;
   const fijarFam = (r, { conRmd = true } = {}) => {
     d.fam = infoFamilia(r);
     if (conRmd && r.rmd) d.rmd = r.rmd;
@@ -366,6 +367,7 @@ async function resolver(o) {
     if (!fams.length) {
       notas.push(u.ocultas.length ? L.motivoOculto(u.ocultas[0]) : `No encuentro el RMD ${o.rmd} en los datos de SAP (${sinPunto(D.textoFrescura(ix))}).`);
       d.oculto = true;
+      d.ocultoDesc = u.ocultas.length ? u.ocultas[0].desc : '';
       d.rmd = '';
     } else if (fams.length === 1) {
       if (d.etapa && d.etapa !== fams[0].etapa) notas.push(`El RMD ${o.rmd} es de ${fams[0].etapa}; sigo con esa etapa.`);
@@ -407,9 +409,11 @@ async function resolver(o) {
     if (ocultas.length) {
       notas.push(L.motivoOculto(ocultas[0]));
       d.oculto = true;
+      d.ocultoDesc = ocultas[0].desc;
       d.material = '';
     } else if (!etapas.length) {
-      notas.push(`No encuentro el material ${o.material} en los datos de SAP (${sinPunto(D.textoFrescura(ix))}); lo busco directamente en SAP.`);
+      if (o.sinDatos !== o.material) notas.push(`No encuentro el material ${o.material} en los datos de SAP (${sinPunto(D.textoFrescura(ix))}); lo busco directamente en SAP.`);
+      d.sinDatos = o.material;
     } else if (d.etapa && !etapas.includes(d.etapa)) {
       notas.push(`El material ${o.material}${desc ? ` (${desc})` : ''} no tiene RMD de ${d.etapa}; tiene de: ${etapas.join(', ')}.`);
       d.etapa = '';
@@ -451,10 +455,14 @@ async function estadoAlInstante(o, { enfoque = '' } = {}) {
 }
 
 /** Todo lo que hay de un producto por su nombre; si en las etapas pedidas no hay nada, lo que tenga en las demás. */
-async function buscarPorNombre(texto, etapas = []) {
+async function buscarPorNombre(texto, etapas = [], planta = '') {
   const ix = await datos();
   if (!ix) return null;
-  const limpiar = (r) => { const f = depurar(r.familias); return { ...r, familias: f, total: f.length === r.familias.length ? r.total : f.length }; };
+  const limpiar = (r) => {
+    const todos = depurar(r.familias), f = planta ? todos.filter((y) => y.planta === planta) : todos;
+    const sinPlanta = Boolean(planta && todos.length && !f.length), fams = sinPlanta ? todos : f;
+    return { ...r, familias: fams, sinPlanta: sinPlanta ? planta : '', total: fams.length === r.familias.length ? r.total : fams.length };
+  };
   const filtrado = etapas.length ? limpiar(D.explorar(ix, texto, { etapas, limite: 200 })) : null;
   if (filtrado && filtrado.total) return { ix, ...filtrado };
   const todo = limpiar(D.explorar(ix, texto, { limite: 200 }));
@@ -462,8 +470,11 @@ async function buscarPorNombre(texto, etapas = []) {
 }
 
 // Palabras de un pedido que no son parte del nombre del producto («muéstrame qué rmd hay de …», «necesito la plantilla de …»).
-const RE_NO_NOMBRE = /\b(busc\w*|busq\w*|ficha|explorar|ver|muestr\w*|mostrar\w*|dame|deme|denme|quier\w*|necesit\w*|solicit\w*|requier\w*|informacion|info|datos|estado|estatus|status|flujo|aprobacion|vigentes?|ultim[ao]s?|version(es)?|autorizad\w*|ingresad\w*|suspendid\w*|plantillas?|borrador(es)?|pdf|master|maestro|que|cual(es)?|hay|tien\w*|exist\w*|es|son|esta|estan|quien|para|produccion|por|favor|mi|me|se|con|sobre|hola|buen[oa]s?|dias?|tardes|noches|pued\w*|podr\w*|pasa\w*|envi\w*|habilit\w*|pasos?|decimal\w*|cambi\w*|configur\w*|registr\w*|desde|orden(es)?|proxim[ao]s?|siguientes?|lotes?|numero|item|items|punto|puntos|actualizar|rmd|rmds|como|donde|cuando|cuantos|cuantas|si|no|un|una|uno|otro|otra|todo|toda|gracias|urgente|jefe|gerente|unidad)\b/g;
-const nombreConsulta = (t) => L.nombreDe(plano(t).replace(/(?<![\w.])\d+(\.\d+)+(?![\w.])/g, ' ').replace(RE_NO_NOMBRE, ' '));
+const RE_NO_NOMBRE = /\b(busc\w*|busq\w*|ficha|explorar|ver|muestr\w*|mostrar\w*|dame|deme|denme|quier\w*|necesit\w*|solicit\w*|requier\w*|informacion|info|datos|estado|estatus|status|flujo|aprobacion|vigentes?|ultim[ao]s?|version(es)?|autorizad\w*|ingresad\w*|suspendid\w*|plantillas?|borrador(es)?|pdf|master|maestro|que|cual(es)?|hay|tien\w*|exist\w*|es|son|esta|estan|quien|para|produccion|por|favor|mi|me|se|con|sobre|hola|buen[oa]s?|dias?|tardes|noches|pued\w*|podr\w*|pasa\w*|envi\w*|habilit\w*|pasos?|decimal\w*|cambi\w*|configur\w*|registr\w*|desde|orden(es)?|proxim[ao]s?|siguientes?|lotes?|numero|est[eao]s?|es[eao]s?|devuelt\w*|devolvi\w*|rechaz\w*|autoriz\w*|falta\w*|pendientes?|revision|revis\w*|curso|actualizacion|sol[oa]|solamente|list\w*|ayer|mes|pasad[oa]|enero|febrero|marzo|abril|mayo|junio|julio|agosto|setiembre|septiembre|octubre|noviembre|diciembre|item|items|punto|puntos|actualizar|vien\w*|vendr\w*|programad\w*|semana|hoy|manana|rmd|rmds|como|donde|cuando|cuantos|cuantas|si|no|un|una|uno|otro|otra|todo|toda|gracias|urgente|jefe|gerente|unidad)\b/g;
+const RE_PLANTA = /\b(?:planta\s*(?:de\s+)?(ate|lima|1|2)|(p1|p2)|(?:de|en)\s+(ate|lima))\b/;
+/** Planta nombrada en el mensaje («planta lima», «en ate», «P1»). */
+const plantaDe = (t) => { const m = plano(t).match(RE_PLANTA); return m ? { ate: 'ATE', 1: 'ATE', p1: 'ATE', lima: 'LIMA', 2: 'LIMA', p2: 'LIMA' }[m[1] || m[2] || m[3]] : ''; };
+const nombreConsulta = (t) => L.nombreDe(plano(t).replace(RE_PLANTA, ' ').replace(/(?<![\w.])\d+(\.\d+)+(?![\w.])/g, ' ').replace(RE_NO_NOMBRE, ' '));
 const pareceNombre = (n) => /[a-zñ]{4,}/.test(n) && n.split(' ').length <= 9;
 /** Nombre del producto sin la dosis ni la presentación: para ver todos sus RMD. */
 const nombreBase = (desc) => {
@@ -568,6 +579,7 @@ function gruposDeFamilias(fams) {
 }
 
 function cuentasTexto(c, total) {
+  if (total > 1 && c.vigentes === total && !c.enCurso) return `${total} RMD, todos con versión vigente`;
   const p = [];
   if (c.vigentes) p.push(`${c.vigentes} con versión vigente`);
   if (c.enCurso) p.push(`${c.enCurso} con una versión en curso`);
@@ -593,7 +605,7 @@ function accionesFicha(ix, r, volver) {
   if (!r.vigente && !r.ingresada) a.push(['consulta', ACCION.consulta]);
   return a;
 }
-const ACCIONES_VARIOS = ['plantilla', 'pdf', 'habilitar', 'decimales', 'sap'].map((k) => [k, ACCION[k]]);
+const ACCIONES_VARIOS = [['plantilla', 'Pedir la plantilla para Producción'], ['pdf', 'Pedir el PDF del master'], ...['habilitar', 'decimales', 'sap'].map((k) => [k, ACCION[k]])];
 
 /** Reglas del registro: un proceso menor no tiene predecesor; el predecesor va antes y en la misma lista. */
 function validar(o) {
@@ -681,7 +693,7 @@ const textoSinVersion = (o, otros = 0) => {
     return lista(`El ${nombreRmd(f)} aún no tiene una versión Autorizada. Para cambiar la v${f.ingresada} Ingresada necesito el lote de la OP que la usa.`, ['Indicar el lote u orden', 'Consultarlo con el analista']);
   }
   const que = o.flujo === 'cambio' ? 'hacer el cambio' : `preparar ${o.lectura === 'pdf' ? 'el PDF' : 'la plantilla'}`;
-  return lista(`El ${nombreRmd(f)} está Suspendido desde la v${f.suspendida} y no tiene una versión Autorizada ni Ingresada: no hay de dónde ${que}.`,
+  return lista(`El ${nombreRmd(f)} está Suspendido (v${f.suspendida}) y no tiene una versión Autorizada ni Ingresada: no hay de dónde ${que}.`,
     ['Consultarlo con el analista', ...(otros > 1 ? [`Ver los ${otros} RMD del producto`] : [])]);
 };
 /** Cuántos RMD tiene el producto (todas sus etapas y presentaciones). */
@@ -748,13 +760,13 @@ export async function atender(quien, texto) {
   const responderLista = async (fams, { titulo = '', notas = [], pie = '', total = fams.length, origen = null, conLote = true, grupos = null } = {}) => {
     const vista = fams.slice(0, LISTA_MAX);
     const { texto: filas, bloque } = presentarGrupos(grupos || gruposDeFamilias(vista));
-    const listas = conLote ? L.clasificar(fams, 'plantilla').listas : [];
+    const listas = conLote && fams.length <= 2 * L.LOTE_MAX ? L.clasificar(fams, 'plantilla').listas : [];
     const opciones = listas.length >= 2 ? [`Pedir la plantilla de ${listas.length === fams.length ? `los ${listas.length}` : `los ${listas.length} que se pueden enviar`}`] : [];
     const cola = [`Escriba el número para ver su ficha completa${opciones.length ? ' o elija:' : '.'}`,
       ...opciones.map((o, i) => `${vista.length + i + 1}. ${o}`), '0. Volver al menú'].join('\n');
     const cabeza = [...notas, titulo].filter(Boolean).join('\n');
     const ix = await datos();
-    const nota = [total > vista.length ? `Se muestran ${vista.length} de ${total}: escriba más del nombre o la etapa para acotar.` : '', pie, D.textoFrescura(ix)].filter(Boolean).join(' ');
+    const nota = [total > vista.length ? `Se muestran ${vista.length} de ${total}. Para acotar escriba, por ejemplo, «solo envase», «planta Lima» o parte del nombre.` : '', pie, D.textoFrescura(ix)].filter(Boolean).join(' ');
     const l = vista.map((r) => r.linaje);
     return responder('explorar', [cabeza, filas, nota, cola].filter(Boolean).join('\n\n'), { l, lp: listas.map((r) => r.linaje), origen: origen || { tipo: 'lista', l } }, [], {
       bloques: [...(cabeza ? [{ tipo: 'texto', texto: cabeza }] : []), bloque, ...(nota ? [{ tipo: 'nota', texto: nota }] : []), { tipo: 'texto', texto: cola }],
@@ -773,20 +785,59 @@ export async function atender(quien, texto) {
     return inst ? responderEstado(o, inst, pre, { volver }) : responder('menu', '0. Volver al menú', {});
   };
 
+  // Un RMD que no se muestra (Inactivo, Cancelado, solo una solicitud): por qué, y lo que sí hay de ese producto.
+  const responderOculto = async (o, notas) => {
+    const base = nombreBase(o.ocultoDesc);
+    const r = pareceNombre(base) ? await buscarPorNombre(base) : null;
+    if (r && r.total && r.exacto) {
+      return responderLista(r.familias, {
+        titulo: `De ${base.toUpperCase()} hay ${cuentasTexto(D.cuentasDe(r.familias), r.total)}.`, notas, total: r.total, origen: { tipo: 'nombre', q: base, etapas: [] },
+      });
+    }
+    return responder('buscar', `${notas.join('\n')}\n\n0. Volver al menú`, {});
+  };
+
   // Todo lo que hay de un producto, por su nombre.
-  const explorarTexto = async (texto, { etapas = [] } = {}) => {
-    const r = await buscarPorNombre(texto, etapas);
+  const explorarTexto = async (texto, { etapas = [], planta = '' } = {}) => {
+    const r = await buscarPorNombre(texto, etapas, planta);
     if (!r) return responder('menu', 'Ahora no tengo los datos de SAP para buscar por nombre. Escríbame el código de RMD, el material o el lote, por favor.\n\n0. Volver al menú', {});
     if (!r.total) return responder('buscar', `No encontré RMD Autorizados, Ingresados ni Suspendidos con «${texto}». Pruebe con otra palabra del nombre, el material o el código de RMD.\n\n0. Volver al menú`, {});
     const notas = [
       ...(r.exacto ? [] : [`No encontré «${texto}» tal cual; lo más parecido es:`]),
       ...(r.sinEtapa ? [`No tiene RMD de ${etapas.join(' ni ')}; tiene:`] : []),
+      ...(r.sinPlanta ? [`No tiene RMD en la planta ${r.sinPlanta}; tiene:`] : []),
     ];
     if (r.total === 1) return verFicha(r.familias[0].linaje, { pre: notas.join('\n') });
     return responderLista(r.familias, {
-      titulo: `${r.exacto ? texto.toUpperCase() : 'Resultados'}: ${cuentasTexto(D.cuentasDe(r.familias), r.total)}`, notas, total: r.total,
-      origen: { tipo: 'nombre', q: texto, etapas },
+      titulo: `${r.exacto ? `${texto.toUpperCase()} · ` : ''}${cuentasTexto(D.cuentasDe(r.familias), r.total)}.`, notas, total: r.total,
+      origen: { tipo: 'nombre', q: texto, etapas, planta },
     });
+  };
+
+  // Un listado como los del portal: por situación, etapa, planta, producto, revisor y fecha.
+  const explorarFiltro = async (f) => {
+    const ix = await datos();
+    if (!ix) return responder('menu', 'Ahora no tengo los datos de SAP para armar ese listado. Intente en unos minutos, por favor.\n\n0. Volver al menú', {});
+    const r = D.filtrar(ix, f), S = D.SITUACIONES[f.situacion];
+    const donde2 = [f.texto && f.texto.toUpperCase(), f.etapas && f.etapas.length && unir(f.etapas), f.planta && `Planta ${f.planta}`].filter(Boolean).join(' · ');
+    const que = [`RMD${S ? ` ${r.total === 1 ? S.uno : S.texto}` : ''}`, f.revisor && `que tiene ${f.revisor}`, f.cuando].filter(Boolean).join(' ');
+    if (!r.total) return responder('buscar', `No hay ${que}${donde2 ? ` (${donde2})` : ''} en los datos de SAP.\n\n0. Volver al menú`, {});
+    const titulo = `${donde2 ? `${donde2} · ` : ''}${r.total} ${que}.`;
+    if (r.total === 1) return verFicha(r.familias[0].linaje, { pre: titulo });
+    const orden = { aprobacion: 'Del más antiguo al más reciente' }[f.situacion] || 'Del más reciente al más antiguo';
+    const vista = r.familias.slice(0, LISTA_MAX);
+    // Con fecha (autorizado, ingresado, enviado, devuelto) se listan por esa fecha; los demás, por etapa.
+    const grupos = S && f.situacion !== 'suspendidos' ? [{ titulo: orden, items: vista.map((y, i) => { const fila = D.filaLista(y, { situacion: f.situacion }); return { n: i + 1, ...fila, detalle: `${y.etapa} · ${fila.detalle}` }; }) }] : null;
+    return responderLista(r.familias, { titulo, total: r.total, grupos, conLote: Boolean(f.texto), origen: { ...f, tipo: 'filtro' } });
+  };
+
+  // El filtro que trae el mensaje («suspendidos de envase en ATE», «autorizados esta semana», «qué tiene JPEREZ»), o null.
+  const filtroDelMensaje = async () => {
+    const ix = await datos();
+    const f = ix ? filtroDe(x.corregido, t, D.revisores(ix)) : null;
+    if (!f) return null;
+    const nombre = nombreConsulta(f.revisor ? t.replace(new RegExp(f.revisor, 'ig'), ' ') : t);
+    return { ...f, texto: pareceNombre(nombre) ? nombre : '', etapas: L.etapasDeTexto(t), planta: plantaDe(t) };
   };
 
   // Los RMD que nombran un control de cambio en sus Observaciones: pendientes, en curso y aplicados.
@@ -799,7 +850,7 @@ export async function atender(quien, texto) {
     }
     const cuenta = ORDEN_SITUACION.map((c) => [fams.filter((f) => f.situacion.clave === c).length, c]).filter((c) => c[0]);
     const palabras = { pendiente: 'pendiente en', curso: 'en curso en', aplicado: 'aplicado en' };
-    return responderLista(fams, { titulo: `${codigo}: ${unir(cuenta.map(([n, c]) => `${palabras[c]} ${n}`))} RMD.`, conLote: false, origen: { tipo: 'cc', codigo } });
+    return responderLista(fams, { titulo: `${codigo} · ${fams.length} RMD: ${unir(cuenta.map(([n, c]) => `${palabras[c]} ${n}`))}.`, conLote: false, origen: { tipo: 'cc', codigo } });
   };
 
   // Las órdenes de los próximos días, por fecha, con el RMD de cada una: qué viene y qué aún no tiene un RMD vigente.
@@ -821,7 +872,7 @@ export async function atender(quien, texto) {
       g.items.push({
         ...(f ? { n: l.length } : {}), titulo: (f && f.desc) || op.desc || op.material,
         detalle: [`Orden ${op.orden}`, op.lote && op.lote !== op.orden && `lote ${op.lote}`, et.join(' y ')].filter(Boolean).join(' · '),
-        etiqueta: sin ? 'Sin RMD vigente' : fams.length === 1 ? f.chip.etiqueta : `${fams.length} etapas`, tono: sin ? 'alerta' : fams.length === 1 ? f.chip.tono : 'ok',
+        etiqueta: sin ? (f && f.ingresada ? `v${f.ingresada.version} sin autorizar` : 'Sin RMD vigente') : fams.length === 1 ? `Vigente v${f.vigente.version}` : 'Vigente', tono: sin ? 'alerta' : 'ok',
       });
     }
     const fams = l.map((x2) => D.resumenFamilia(ix, x2));
@@ -834,8 +885,9 @@ export async function atender(quien, texto) {
 
   const repetirLista = async (o) => {
     if (o && o.tipo === 'cc') return responderCc(o.codigo);
-    if (o && o.tipo === 'nombre') return explorarTexto(o.q, { etapas: o.etapas || [] });
+    if (o && o.tipo === 'nombre') return explorarTexto(o.q, { etapas: o.etapas || [], planta: o.planta || '' });
     if (o && o.tipo === 'ordenes') return responderOrdenes(o);
+    if (o && o.tipo === 'filtro') return explorarFiltro(o);
     const ix = await datos();
     const fams = ((o && o.l) || []).map((x2) => ix && D.resumenFamilia(ix, x2)).filter((r) => r && r.visible);
     return fams.length ? responderLista(fams, { titulo: cuentasTexto(D.cuentasDe(fams), fams.length) }) : responder('menu', menu(quien, 'menu'), {});
@@ -849,16 +901,19 @@ export async function atender(quien, texto) {
     const r = await resolver(v.d);
     let o = r.d;
     notas.push(...r.notas);
+    if (o.oculto && !tieneUbicacion(o) && o.flujo === 'lectura') return responderOculto(o, r.notas);
     if (o.flujo === 'lectura' && o.lectura === 'estado' && tieneUbicacion(o) && !o.enSap) {
       const inst = await estadoAlInstante(o, { enfoque: o.enfoque });
       if (inst) return responderEstado(o, inst, notas.filter((n) => !/^Ubiqué la /.test(n)).join('\n'));
     }
     const pre = notas.length ? `${notas.join('\n')}\n\n` : '';
     if (o.fam && !o.opcFam) {
-      if (o.flujo === 'lectura' && o.lectura === 'plantilla' && o.fam.ingresada && !o.enCursoOk) return responder('plantillaEnCurso', pre + textoEnCurso(o), o);
+      const sinIntro = notas.filter((n) => n !== intro);
+      const pre2 = sinIntro.length ? `${sinIntro.join('\n')}\n\n` : '';
+      if (o.flujo === 'lectura' && o.lectura === 'plantilla' && o.fam.ingresada && !o.enCursoOk) return responder('plantillaEnCurso', pre2 + textoEnCurso(o), o);
       if (motivoSinVersion(o)) {
         o.nOtros = await otrosDelProducto(o.fam);
-        return responder('sinVersion', pre + textoSinVersion(o, o.nOtros), o);
+        return responder('sinVersion', pre2 + textoSinVersion(o, o.nOtros), o);
       }
     }
     const [p, pregunta] = siguientePaso(o, ctx);
@@ -885,7 +940,7 @@ export async function atender(quien, texto) {
     const vista = r.familias.slice(0, LISTA_MAX);
     const { texto: filas, bloque } = presentarGrupos(gruposDeFamilias(vista));
     const lp = base.lectura === 'plantilla' ? L.clasificar(r.familias, 'plantilla').listas.map((f) => f.linaje) : [];
-    const cabeza = [intro, `${nombre ? `${nombre.toUpperCase()}: ` : ''}${cuentasTexto(D.cuentasDe(r.familias), r.total)}. ¿De cuál es?`].filter(Boolean).join('\n');
+    const cabeza = [intro, `${nombre ? `${nombre.toUpperCase()} · ` : ''}${cuentasTexto(D.cuentasDe(r.familias), r.total)}. ¿De cuál es?`].filter(Boolean).join('\n');
     const cola = [...(lp.length >= 2 ? [`${vista.length + 1}. Pedir la plantilla de ${lp.length === r.familias.length ? `los ${lp.length}` : `los ${lp.length} que se pueden enviar`}`] : []), '0. Ninguno, volver al menú'].join('\n');
     const nota = r.total > vista.length ? `Se muestran ${vista.length} de ${r.total}: escriba más del nombre o la etapa para acotar.` : '';
     return responder('elegirProducto', [cabeza, filas, nota, cola].filter(Boolean).join('\n\n'), { ...base, opcProd: vista.map(infoFamilia), lp }, [], {
@@ -922,7 +977,7 @@ export async function atender(quien, texto) {
     if (n) ops.push(['pedir', `Pedir ${pedir(tope)}${n > tope ? ` (las primeras ${tope} de ${n})` : ''}`]);
     if (m) ops.push(['todas', n ? `Pedir también ${m === 1 ? 'la que está' : `las ${m} que están`} en actualización` : `Pedir igual ${pedir(m)}`]);
     if (resto.length) ops.push(['analista', n ? `Pedir ${pedir(tope)} y pasar lo demás al analista` : 'Pasar el pedido al analista']);
-    const cabeza = [...notas, `${lectura === 'pdf' ? 'PDF del master' : 'Plantillas para Producción'}: ${n + m + sinVersion.length} RMD en SAP${noEncontrados.length + ocultos.length ? ` y ${noEncontrados.length + ocultos.length} que no se pueden pedir` : ''}.`].join('\n');
+    const cabeza = [...notas, `${lectura === 'pdf' ? 'PDF del master' : 'Plantillas para Producción'}: ${n + m + sinVersion.length} RMD en SAP${noEncontrados.length + ocultos.length ? ` y ${noEncontrados.length + ocultos.length} que no se ${noEncontrados.length + ocultos.length === 1 ? 'puede' : 'pueden'} pedir` : ''}.`].join('\n');
     const cola = [`Para quitar algo escriba, por ejemplo, «quitar envase» o «quitar 2202609031»; para sumar, «agregar» y el material o el producto.`,
       ...ops.map((o, i) => `${i + 1}. ${o[1]}`), '0. Cancelar'].join('\n');
     const lote = {
@@ -1008,8 +1063,8 @@ export async function atender(quien, texto) {
   const pasarConsulta = (o) => {
     const f = o.fam || {};
     const que = o.flujo === 'cambio' ? `Cambio en el ${donde(o)}:\n${gruposDe(o).map((g) => `- ${lineaGrupo(g)}`).join('\n')}` : `Solicita ${o.lectura === 'pdf' ? 'el PDF del master' : 'la plantilla para Producción'} del ${donde(o)}.`;
-    const estado = f.ingresada ? `Tiene la v${f.ingresada} Ingresada en curso (${f.etiqueta}).` : f.suspendida ? `Está Suspendido desde la v${f.suspendida}.` : '';
-    return registrarYCerrar({ flujo: 'consulta', tema: 3, op: o.op || '', material: o.material, rmd: o.rmd || '', etapa: o.etapa, fam: o.fam, resuelto: o.resuelto, descripcion: [que, estado].filter(Boolean).join('\n') });
+    const estado = f.ingresada ? `Tiene la v${f.ingresada} Ingresada en curso (${f.etiqueta}).` : f.suspendida ? `Está Suspendido (v${f.suspendida}).` : '';
+    return registrarYCerrar({ flujo: 'consulta', tema: o.flujo === 'cambio' ? 3 : 4, titulo: o.flujo === 'cambio' ? gruposDe(o).map(tituloGrupo).join(' · ') : LECTURAS[o.lectura].titulo, op: o.op || '', material: o.material, rmd: o.rmd || '', etapa: o.etapa, fam: o.fam, resuelto: o.resuelto, descripcion: [que, estado].filter(Boolean).join('\n') });
   };
 
   const ubicacionActual = () => (tieneUbicacion(d)
@@ -1023,7 +1078,7 @@ export async function atender(quien, texto) {
     if (intencion === 'explorar' || intencion === 'ordenes') {
       const nombre = nombreConsulta(t), etapas = L.etapasDeTexto(t);
       if (intencion === 'ordenes') return responderOrdenes({ etapas, texto: pareceNombre(nombre) ? nombre : '' });
-      return nombre ? explorarTexto(nombre, { etapas }) : arrancar('buscar');
+      return nombre ? explorarTexto(nombre, { etapas, planta: plantaDe(t) }) : arrancar('buscar');
     }
     // «Habilitar el paso a texto para ingresar…»: cambiar el tipo de dato lo hace el analista.
     if (intencion === 'habilitar' && xx.tipoDato && !xx.que && !xx.predNum) {
@@ -1052,8 +1107,9 @@ export async function atender(quien, texto) {
     } else if (!tieneUbicacion(o)) {
       // El producto por su nombre en el mismo mensaje («plantilla de paracetamol, envase»).
       const nombre = nombreConsulta(t), etapas = L.etapasDeTexto(t);
-      const r = pareceNombre(nombre) ? await buscarPorNombre(nombre, etapas) : null;
-      if (r && r.total && r.exacto) return o.lectura === 'estado' ? explorarTexto(nombre, { etapas }) : elegirEnLista(r, o, nombre, introBase);
+      const planta = plantaDe(t);
+      const r = pareceNombre(nombre) ? await buscarPorNombre(nombre, etapas, planta) : null;
+      if (r && r.total && r.exacto) return o.lectura === 'estado' ? explorarTexto(nombre, { etapas, planta }) : elegirEnLista(r, o, nombre, introBase);
     }
     return avanzar(o, introBase);
   };
@@ -1159,8 +1215,10 @@ export async function atender(quien, texto) {
       if (x.intencion && x.puntaje >= 5 && !CON_CC.includes(x.intencion)) return libre();
       if (x.cc) return responderCc(x.cc);
       if (x.lote || x.material || x.rmd || x.sueltos.length) return libre();
+      const f = await filtroDelMensaje();
+      if (f) return explorarFiltro(f);
       const nombre = nombreConsulta(t);
-      return /[a-z0-9ñ]{3,}/.test(nombre) ? explorarTexto(nombre, { etapas: L.etapasDeTexto(t) }) : noEncaja();
+      return /[a-z0-9ñ]{3,}/.test(nombre) ? explorarTexto(nombre, { etapas: L.etapasDeTexto(t), planta: plantaDe(t) }) : noEncaja();
     }
     case 'explorar': {
       const l = d.l || [], n = k(l.length + ((d.lp || []).length >= 2 ? 1 : 0));
@@ -1176,6 +1234,18 @@ export async function atender(quien, texto) {
         const etapas = L.etapasDeTexto(t);
         const fams = await delista(l, (r) => !etapas.length || etapas.includes(r.etapa));
         if (fams.length) return responderLote(fams, { lectura: x.intencion });
+      }
+      // «solo envase», «los suspendidos», «planta Lima»: la misma lista, acotada.
+      const etapas = L.etapasDeTexto(t), planta = plantaDe(t), situacion = situacionDe(x.corregido), or = d.origen || {};
+      const acota = (etapas.length || planta || situacion) && (!x.intencion || CON_CC.includes(x.intencion)) && !x.cc && !x.numeros.length && !(x.lote || x.material || x.rmd || x.sueltos.length);
+      if (acota && !pareceNombre(nombreConsulta(t))) {
+        if (or.tipo === 'ordenes') return responderOrdenes({ ...or, etapas });
+        if (or.tipo === 'nombre' || or.tipo === 'filtro') {
+          return explorarFiltro({ ...or, texto: or.tipo === 'nombre' ? or.q : or.texto, etapas: etapas.length ? etapas : or.etapas || [], planta: planta || or.planta || '', situacion: situacion || or.situacion || '' });
+        }
+        const S = D.SITUACIONES[situacion];
+        const fams = await delista(l, (r) => (!etapas.length || etapas.includes(r.etapa)) && (!planta || r.planta === planta) && (!S || S.de(r)));
+        if (fams.length) return responderLista(fams, { titulo: `${cuentasTexto(D.cuentasDe(fams), fams.length)}.` });
       }
       return libre();
     }
@@ -1350,11 +1420,12 @@ export async function atender(quien, texto) {
   async function buscarYElegir(texto) {
     const etapas = d.etapa ? [d.etapa] : L.etapasDeTexto(texto);
     const nombre = nombreConsulta(texto) || plano(texto);
-    if (!d.flujo) return explorarTexto(nombre, { etapas });
-    const r = await buscarPorNombre(nombre, etapas);
+    const planta = plantaDe(texto);
+    if (!d.flujo) return explorarTexto(nombre, { etapas, planta });
+    const r = await buscarPorNombre(nombre, etapas, planta);
     if (!r) return responder(paso, 'Para buscar por el nombre del producto necesito los datos de SAP, que ahora no están disponibles. Escriba el código del material, por favor.\n\n0. Volver al menú', d);
     if (!r.total) return responder(paso, `No encontré productos con «${texto.slice(0, 60)}»${d.etapa ? ` en ${d.etapa}` : ''}. Pruebe con otra palabra del nombre o con el código del material.\n\n0. Volver al menú`, d);
-    const notas = [...(r.exacto ? [] : [`No encontré «${nombre}» tal cual; lo más parecido es:`]), ...(r.sinEtapa ? [`No tiene RMD de ${etapas.join(' ni ')}; tiene:`] : [])];
+    const notas = [...(r.exacto ? [] : [`No encontré «${nombre}» tal cual; lo más parecido es:`]), ...(r.sinEtapa ? [`No tiene RMD de ${etapas.join(' ni ')}; tiene:`] : []), ...(r.sinPlanta ? [`No tiene RMD en la planta ${r.sinPlanta}; tiene:`] : [])];
     const { op, material, rmd, fam, resuelto, ...resto } = d;
     return elegirEnLista(r, { ...resto, op: '' }, r.exacto ? nombre : '', notas.join('\n'));
   }
@@ -1363,7 +1434,7 @@ export async function atender(quien, texto) {
   async function mostrarUbicado(o0) {
     const rr = await resolver(o0);
     const o = rr.d;
-    if (o.oculto && !tieneUbicacion(o)) return responder('buscar', `${rr.notas.join('\n')}\n\n0. Volver al menú`, {});
+    if (o.oculto && !tieneUbicacion(o)) return responderOculto(o, rr.notas);
     const inst = await estadoAlInstante(o);
     if (inst) return responderEstado(o, inst, rr.notas.filter((n) => !/^Ubiqué la /.test(n)).join('\n'));
     const pre = rr.notas.length ? `${rr.notas.join('\n')}\n\n` : '';
@@ -1433,6 +1504,10 @@ export async function atender(quien, texto) {
         });
       }
     }
+    if (!conDatos && !x.numeros.length && (!x.intencion || CON_CC.includes(x.intencion))) {
+      const f = await filtroDelMensaje();
+      if (f) return explorarFiltro(f);
+    }
     if (x.intencion === 'ordenes' || (x.intencion === 'explorar' && !conDatos)) return arrancar(x.intencion, x);
     if (x.intencion && FLUJOS[x.intencion] !== undefined && (x.puntaje >= 4 || !x.pregunta)) {
       // Una duda escrita como pregunta, sin datos de un RMD («¿qué pasos no llevan predecesor?»): se responde.
@@ -1443,6 +1518,10 @@ export async function atender(quien, texto) {
       return arrancar(x.intencion, x, conDatos ? {} : base);
     }
     if (x.intencion === 'mis' || x.intencion === 'faq' || x.intencion === 'ayuda') return arrancar(x.intencion, x);
+    // El nombre de un producto que existe: todos sus RMD.
+    const nombre = nombreConsulta(t), etapas = L.etapasDeTexto(t), planta = plantaDe(t);
+    const b = !conDatos && !x.pregunta && pareceNombre(nombre) && t.split(/\s+/).length <= 14 ? await buscarPorNombre(nombre, etapas, planta) : null;
+    if (b && b.total && b.exacto) return explorarTexto(nombre, { etapas, planta });
     const r = responderPregunta(t);
     if (r && (x.pregunta || r.puntaje >= 6)) return responderDuda(r);
     if (conDatos) {
@@ -1454,13 +1533,8 @@ export async function atender(quien, texto) {
       }
       return mostrarUbicado(o);
     }
-    // El nombre de un producto: todos sus RMD.
-    const nombre = nombreConsulta(t);
-    if (pareceNombre(nombre) && !x.pregunta && t.split(/\s+/).length <= 14) {
-      const etapas = L.etapasDeTexto(t);
-      const b = await buscarPorNombre(nombre, etapas);
-      if (b && b.total && (b.exacto || nombre.split(' ').length <= 5)) return explorarTexto(nombre, { etapas });
-    }
+    // Un nombre parecido al de un producto.
+    if (b && b.total && nombre.split(' ').length <= 5) return explorarTexto(nombre, { etapas, planta });
     // Un mensaje largo que no se entendió: se ofrece pasarlo al analista tal cual.
     if (t.length >= 25 && t.split(/\s+/).length >= 5) {
       return responder('pasarAnalista', PREGUNTA.pasarAnalista, { textoLibre: t.slice(0, 2000), entendido: { lote: x.lote, material: x.material, rmd: x.rmd, etapa: x.etapa } });

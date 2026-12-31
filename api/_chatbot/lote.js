@@ -122,7 +122,8 @@ const { sinRea } = D;
 
 /** Por qué un master no se muestra. */
 export function motivoOculto(r) {
-  const cual = `El RMD ${r.rmd || (r.ultima && r.ultima.sol ? `de la solicitud ${r.ultima.sol}` : 'sin código')}${r.desc ? ` (${r.desc})` : ''}`;
+  if (!r.rmd) return `${r.desc || 'Ese producto'} no tiene un RMD Autorizado, Ingresado ni Suspendido.`;
+  const cual = `El RMD ${r.rmd}${r.desc ? ` (${r.desc})` : ''}`;
   if (r.inactivo) return `${cual} está Inactivo: el producto está descontinuado.`;
   if (r.soloCanceladas) return `${cual} solo tiene versiones Canceladas.`;
   return `${cual} no tiene una versión Autorizada, Ingresada ni Suspendida.`;

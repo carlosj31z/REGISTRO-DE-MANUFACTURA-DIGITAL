@@ -17,9 +17,18 @@ export const esProcesoMenor = (n) => n.split('.').length === 4;
 
 // «Habilitar para Producción» = quitar la casilla Estado CC (lo registra Producción y no Calidad en Operaciones).
 export const RE_CC = /habilit\w* (el |los )?(paso |pasos )?(\d[\d., y]* )?(para|a) produccion|para que (lo |los )?(registre|llene|firme|anote) produccion|(casilla|check|estado) (de )?cc\b|quitar (el |la )?(check|casilla)|lo (registra|llena) calidad|le toca a calidad|solo (deja|puede) calidad|registr\w* produccion/;
-export const RE_SIN_PRED = /sin predecesor|(quitar|retir\w*|elimin\w*|sac\w*) (el |los |de |del )?predecesor\w*|que no dependa|sin depende|ningun predecesor/;
+export const RE_SIN_PRED = /sin predecesor|(quitar|retir\w*|elimin\w*|sac\w*) (el |los |de |del |su |sus )?predecesor\w*|\bno (?:debe |deberia |tiene que |tenga que )?depend(?:a|e|an|en|er)\b|sin depende|ningun predecesor/;
+// «que no dependa del 4.4.9 sino del 4.4.5»: el que vale es el segundo.
+const RE_SINO = /\bsino\b(?: que)?(?: \w+){0,3}?\s+(\d{1,2}(?:\.\d{1,3}){2})(?![\d.])/;
+// «quitar el predecesor 4.4.15 del 4.4.20»: el pegado a la palabra es el que se retira.
+const RE_PRED_RETIRADO = /\bpredecesor\w*\s+(\d{1,2}(?:\.\d{1,3}){2})(?![\d.])\s+(?:de(?:l)?|en(?: el)?|al|para)\b/;
 // «desde el 4.4.5», «que dependa del 4.4.5», «considerar como predecesor la culminación del punto 4.4.9»
-const RE_PRED = /(?:desde|despues de(?:l)?|luego de(?:l)?|que dependa de(?:l)?|dependa de(?:l)?|predecesor(?: sea| a| al| el| la| en)?|a partir de(?:l)?|culminacion de(?:l)?|termino de(?:l)?|al (?:terminar|culminar|finalizar)(?: el)?)\s*(?:el |la )?(?:culminacion |termino |fin |final )?(?:de(?:l)? |de la )?(?:punto\s*|paso\s*|item\s*)?(\d{1,2}(?:\.\d{1,3}){2})(?![\d.])/;
+const RE_PRED = /(?:desde|despues de(?:l)?|luego de(?:l)?|depend(?:a|e|an|en|er) de(?:l)?|predecesor(?: sea| a| al| el| la| en)?|a partir de(?:l)?|culminacion de(?:l)?|termino de(?:l)?|al (?:terminar|culminar|finalizar)(?: el)?)\s*(?:el |la )?(?:culminacion |termino |fin |final )?(?:de(?:l)? |de la )?(?:punto\s*|paso\s*|item\s*)?(\d{1,2}(?:\.\d{1,3}){2})(?![\d.])/;
+// «el predecesor del 4.4.20 (que sea) el 4.4.15»: el primero es el paso que se cambia, no su predecesor.
+const RE_PRED_DE = /predecesor\w*\s+(?:de(?:l)?|para)\s+(?:el |la |los |las )?(?:pasos?\s*|puntos?\s*|items?\s*)?(\d{1,2}(?:\.\d{1,3}){2,3})(?![\d.])/;
+const RE_ANTES_PRED = /(?:\b(?:a|al|sea|por|es|con|el|como|desde)|[:=])\s*(?:(?:el|paso|punto|item)\s*)*$/;
+// Dosis y presentaciones («500MG», «X 1000»): son parte del nombre del producto, no un código.
+const RE_DOSIS = /^\d+(?:MG|MCG|G|GR|KG|ML|L|LT|UI|CC|CM|MM|M|H|HR|HRS|MIN|SEG|RPM|TAB|CAP|AMP|SOB)$/;
 // Pasos en paralelo: que dependan del mismo paso anterior (no uno del otro).
 const RE_PARALELO = /\b(en |el |los |pasos? )?paralel\w*|\bpredecesor\w* (en )?comun\b|\bal mismo tiempo\b|\bsimultane\w*/;
 // Cambiar el tipo de dato («habilitar el paso a texto para ingresar…»): lo hace el analista.
@@ -118,15 +127,34 @@ export function entender(texto) {
   for (const m of crudo.matchAll(/(?<![\d.#])([A-Za-z]*\d[A-Za-z0-9-]{2,14})(?![\d.])/g)) {
     const v = m[1].toUpperCase();
     if (usados.has(v) || /^\d{1,2}(\.\d+)+$/.test(v) || idSolicitud === Number(v)) continue;
-    if (/^\d{1,3}$/.test(v)) continue; // un número corto: orden de paso, decimales o número de solicitud
+    if (/^\d{1,3}$/.test(v) || RE_DOSIS.test(v)) continue; // un número corto: orden de paso, decimales o número de solicitud
+    if (/\bx\s*$/i.test(crudo.slice(0, m.index))) continue; // «X 1000»: la presentación
     if (!rmd && /^22\d{8}$/.test(v)) { rmd = v; continue; }
     if (!lote && /^2[17]\d{8}$/.test(v)) { lote = v; continue; }
     sueltos.push(v);
   }
   const numeros = numerosDe(crudo);
-  const pm = (c.match(RE_PRED) || [])[1];
-  const predNum = pm ? normalizarNumero(pm) : '';
-  const objetivo = predNum ? numeros.filter((n) => n !== predNum) : numeros;
+  const sino = c.match(RE_SINO);
+  const sinPred = RE_SIN_PRED.test(c) && !sino;
+  const antes = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); return x[0] === y[0] && x[1] === y[1] && x[2] < y[2]; };
+  let predNum = '', excluido = '';
+  const pd = c.match(RE_PRED_DE), pm = pd ? null : c.match(RE_PRED), pr = sinPred ? c.match(RE_PRED_RETIRADO) : null;
+  if (sino) {
+    predNum = normalizarNumero(sino[1]);
+    if (pm && normalizarNumero(pm[1]) !== predNum) excluido = normalizarNumero(pm[1]);
+  } else if (pr) {
+    excluido = normalizarNumero(pr[1]);
+  } else if (pd && !sinPred) {
+    const paso = normalizarNumero(pd[1]);
+    for (const m of c.slice(pd.index + pd[0].length).matchAll(/\d{1,2}(?:\.\d{1,3}){2}(?![\d.])/g)) {
+      const v = normalizarNumero(m[0]);
+      if (antes(v, paso) && RE_ANTES_PRED.test(c.slice(0, pd.index + pd[0].length + m.index))) predNum = v;
+    }
+  } else if (pm && !(sinPred && /^predecesor/.test(pm[0]))) {
+    // «que no dependa del 4.4.9»: ese paso tampoco es el que se cambia.
+    if (sinPred) excluido = normalizarNumero(pm[1]); else predNum = normalizarNumero(pm[1]);
+  }
+  const objetivo = predNum || excluido ? numeros.filter((n) => n !== predNum && n !== excluido) : numeros;
   let decimal = null;
   const dm = c.match(/\b(\d)\s*decimal\w*|\bdecimal\w*\s*(?:a|en|de|:|=)?\s*(\d)\b(?!\.\d)|\b(cero|ningun|ninguno|sin|un|uno|una|dos|tres|cuatro|cinco|seis)\s+decimal\w*/);
   if (dm) decimal = dm[1] !== undefined ? Number(dm[1]) : dm[2] !== undefined ? Number(dm[2]) : PALABRA_NUM[dm[3]];
@@ -136,7 +164,7 @@ export function entender(texto) {
     if (fin) decimal = Number(fin[1]);
   }
   const paralelo = RE_PARALELO.test(c);
-  const que = RE_CC.test(c) ? 'cc' : RE_SIN_PRED.test(c) ? 'sin' : predNum || paralelo ? 'pred' : '';
+  const que = RE_CC.test(c) ? 'cc' : sinPred ? 'sin' : predNum || paralelo || pd ? 'pred' : '';
   if (!intencion && que) { intencion = 'habilitar'; puntaje = 4; }
   if (!intencion && decimal !== null && objetivo.length) { intencion = 'decimales'; puntaje = 4; }
 
