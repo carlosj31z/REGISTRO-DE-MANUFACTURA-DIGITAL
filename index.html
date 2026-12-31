@@ -4931,6 +4931,7 @@ let gooeyActiveIndex = 0; // arranca en "produccion" (pestaña activa por defect
                     if (chartPie3D) chartPie3D.resize();
                     if (chartTrendProd) chartTrendProd.resize();
                 } else if (tab === 'forecast') {
+                    forecastAlEntrar();
                     if (chartForecastMonthly) chartForecastMonthly.resize();
                 } else if (tab === 'acuerdos') {
                     Acuerdos.alEntrar();
@@ -4951,51 +4952,32 @@ let gooeyActiveIndex = 0; // arranca en "produccion" (pestaña activa por defect
                 return;
             }
 
+            // Cambio de pestaña corto (~0,3 s): fundido sin desenfoque. El blur(6px) de antes se recalculaba sobre toda la
+            // pestaña (tablas de cientos de filas) en cada cuadro y era lo que hacía sentir lento el cambio.
             document.body.classList.add('is-tab-switching');
-            const dist = 26 * direction;
-
-            tabSwitchTimeline = gsap.timeline({
-                defaults: { ease: 'power3.inOut' },
-                onComplete: () => document.body.classList.remove('is-tab-switching')
-            });
-
-            tabSwitchTimeline.to(outgoing, {
-                x: -dist, opacity: 0, filter: 'blur(6px)', duration: 0.28, ease: 'power2.in'
-            });
-
+            tabSwitchTimeline = gsap.timeline({ onComplete: () => document.body.classList.remove('is-tab-switching') });
+            tabSwitchTimeline.to(outgoing, { opacity: 0, duration: 0.1, ease: 'power1.in' });
             tabSwitchTimeline.call(() => {
-                gsap.to(glowOrb, { duration: 0.5, ease: 'sine.inOut', onStart: () => { glowOrb.style.background = targetGlow; } });
+                glowOrb.style.background = targetGlow;
                 outgoing.classList.remove('active');
+                gsap.set(outgoing, { clearProps: 'opacity' });
                 incoming.classList.add('active');
-                gsap.set(incoming, { x: dist, opacity: 0, filter: 'blur(6px)' });
+                gsap.set(incoming, { opacity: 0, y: 6 * direction });
                 resizeCharts();
-                // Las tarjetas se dejan invisibles ANTES de que el contenedor
-                // vuelva a mostrarse, para que su propia animación de entrada
-                // (animateCurrentTabCards) arranque junto con el fade del
-                // contenedor y no después. Antes se esperaba a que el
-                // contenedor terminara de aparecer (opacity 1) para recién
-                // ahí poner las tarjetas en opacity 0 y animarlas de nuevo:
-                // eso producía el "doble parpadeo" (todo aparece, luego cada
-                // tarjeta desaparece y vuelve a aparecer).
-                const cards = incoming.querySelectorAll('.card, #areaFiltersContainer, .info-badge, .summary-card');
-                gsap.set(cards, { y: 14, opacity: 0 });
+                animateCurrentTabCards();
             });
-
-            tabSwitchTimeline.to(incoming, {
-                x: 0, opacity: 1, filter: 'blur(0px)', duration: 0.42, ease: 'power3.out',
-                clearProps: 'transform,filter,opacity'
-            }, '+=0.01');
-
-            tabSwitchTimeline.call(animateCurrentTabCards, [], '<');
+            tabSwitchTimeline.to(incoming, { opacity: 1, y: 0, duration: 0.2, ease: 'power2.out', clearProps: 'transform,opacity' });
         }
 
         let tabFadeTimeline = null;
         function animateCurrentTabCards() {
             const activeTab = document.getElementById(`tab-${currentTab}`);
             const cards = activeTab.querySelectorAll('.card, #areaFiltersContainer, .info-badge, .summary-card');
-            if (tabFadeTimeline) tabFadeTimeline.kill();
-            gsap.set(cards, { y: 14, opacity: 0 });
-            tabFadeTimeline = gsap.to(cards, { y: 0, opacity: 1, duration: 0.4, ease: "power2.out", stagger: 0.03, overwrite: true, clearProps: "transform" });
+            const nuevas = [...cards].filter((c) => !c.__rmdVista);
+            if (!nuevas.length) return;
+            nuevas.forEach((c) => { c.__rmdVista = true; });
+            gsap.set(nuevas, { y: 8, opacity: 0 });
+            tabFadeTimeline = gsap.to(nuevas, { y: 0, opacity: 1, duration: 0.28, ease: "power2.out", stagger: { amount: 0.12 }, overwrite: true, clearProps: "transform" });
         }
 
         function clearCurrentTabData() {
@@ -5010,7 +4992,8 @@ let gooeyActiveIndex = 0; // arranca en "produccion" (pestaña activa por defect
             if (!el) return;
             const startValue = parseInt(el.textContent.replace(/,/g, '')) || 0;
             const counter = { val: startValue };
-            gsap.to(counter, { val: endValue, duration, ease: "power2.out", onUpdate: () => { el.textContent = Math.floor(counter.val).toLocaleString('en-US'); } });
+            if (startValue === endValue) { el.textContent = Math.floor(endValue).toLocaleString('en-US'); return; }
+            gsap.to(counter, { val: endValue, duration: Math.min(duration, 0.6), ease: "power2.out", onUpdate: () => { el.textContent = Math.floor(counter.val).toLocaleString('en-US'); } });
         }
 
         function formatToIso(dateStr) {
@@ -6555,7 +6538,20 @@ function buildDateColumnMapPlanta1(headerRow, weekLabelRow, hiddenCols) {
         let upcomingForecastSearchTerm = '';
         let upcomingForecastMonthFrom = null;
 
+        // Forecast pinta ~2 000 filas y ~2 600 tarjetas (unos 75 000 nodos). Mientras su pestaña no esté a la vista se
+        // posterga ese dibujo y se hace al entrar (forecastAlEntrar): la carga inicial y el resto de pestañas no lo pagan.
+        const forecastPendiente = {};
+        function diferirForecast(k, args) {
+            if (typeof currentTab === 'undefined' || currentTab === 'forecast') return false;
+            forecastPendiente[k] = args; return true;
+        }
+        function forecastAlEntrar() {
+            const p = { ...forecastPendiente }; Object.keys(forecastPendiente).forEach((k) => delete forecastPendiente[k]);
+            if (p.tabla) renderTablaPendientesForecast(...p.tabla);
+            if (p.proximos) renderUpcomingForecast();
+        }
         function renderUpcomingForecast() {
+            if (diferirForecast('proximos', [])) return;
             const l = document.getElementById('upcomingListForecast'); if (!l) return;
             l.innerHTML = '';
             const badge = document.getElementById('upcomingForecastCountBadge');
@@ -11192,6 +11188,7 @@ function updateForecastActiveFiltersBadge() {
 
         function renderTablaPendientesForecast(filas) {
             window.__ultimasFilasValidacionForecast = filas;
+            if (diferirForecast('tabla', [filas])) return;
             actualizarContadoresPendientes(filas, ['pillCountForecastTodos', 'pillCountForecastPendientes', 'pillCountForecastAutorizados']);
             const visibles = filasVisiblesEtapa(filas, validacionForecastFiltroEstado, validacionForecastBusqueda, filtrosEtapaForecast, 'forecast');
             llenarOpcionesFiltro('filtroPlantaForecast', filas.filter(f => f.estado !== 'opsap').flatMap(f => plantasDeFilaAut(f, 'forecast')), 'Planta');
@@ -11817,6 +11814,7 @@ if (activeLi && container && pillEl) {
         if (chartPie3D) chartPie3D.resize();
         if (chartTrendProd) chartTrendProd.resize();
     } else if (tab === 'forecast') {
+        forecastAlEntrar();
         if (chartForecastMonthly) chartForecastMonthly.resize();
     } else if (tab === 'acuerdos') {
         Acuerdos.alEntrar();
@@ -12025,8 +12023,8 @@ async function maybeAutoStartTour() {
             document.getElementById('prodDropLabel').innerHTML = `Programa de<br>Producción (${currentPlanta === 'planta1' ? 'Planta ATE' : 'Planta LIMA'})`;
             if (currentPlanta !== 'consolidado') actualizarUltimaCargaProdUI();
 
-            gsap.fromTo('.gsap-header', { y: -20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.8, ease: "power3.out" });
-            gsap.fromTo('#tab-nav-row', { y: 15, opacity: 0 }, { y: 0, opacity: 1, duration: 0.6, delay: 0.2, ease: "power2.out" });
+            gsap.fromTo('.gsap-header', { y: -8, opacity: 0 }, { y: 0, opacity: 1, duration: 0.35, ease: "power2.out" });
+            gsap.fromTo('#tab-nav-row', { y: 6, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, delay: 0.05, ease: "power2.out" });
             animateCurrentTabCards();
 
             // Antes este handler se ejecutaba en CADA evento 'resize' (docenas
