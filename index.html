@@ -12346,34 +12346,99 @@ async function maybeAutoStartTour() {
                 const gr = x.createRadialGradient(-1.4, 7, 0.5, 0, 9.5, 7.5); gr.addColorStop(0, encendido ? '#ffffff' : '#9aa3ad'); gr.addColorStop(0.35, encendido ? f.col : '#4a525c'); gr.addColorStop(1, encendido ? f.col : '#262b31');
                 x.fillStyle = gr; x.beginPath(); x.ellipse(0, 10, 4.3, 6.6, 0, 0, 7); x.fill(); x.fillStyle = 'rgba(255,255,255,0.55)'; x.beginPath(); x.ellipse(-1.5, 8, 1, 2, 0.3, 0, 7); x.fill(); x.restore(); }); }, fin);
           },
+          // Año Nuevo: se atenúa la pantalla, el año cambia como un contador (2026 → 2027) entre fuegos artificiales de varios tipos y cae purpurina dorada.
           fuegos(k, fin) {
-            const x = lienzo(k), { W, H } = k, chispas = [], colores = [['#ffd36b', '#fff4cf'], ['#ff6b81', '#ffd1d9'], ['#7fd1ff', '#e3f6ff'], ['#c9a2ff', '#f0e6ff'], ['#7bf0b0', '#e3fff0']];
-            const n = k.compacto ? 3 : 6, T_SUBIDA = 0.7, tipos = ['peonia', 'sauce', 'anillo', 'peonia', 'crepitante', 'sauce'];
-            const plan = Array.from({ length: n }, (_, i) => ({ t: 0.1 + i * (k.compacto ? 0.55 : 0.42), x: W * (0.12 + (0.76 * ((i * 0.618) % 1))), y0: H * 0.7, y1: H * azar(0.1, k.compacto ? 0.32 : 0.26), col: colores[i % colores.length], tipo: tipos[i % tipos.length] }));
-            const estallar = (p) => { const m = k.compacto ? 70 : 120;
-              for (let i = 0; i < m; i++) { const ang = (Math.PI * 2 * i) / m + azar(-0.04, 0.04); let v = azar(130, 330) * (k.compacto ? 0.65 : 1), vida = azar(1, 1.6), roce = 0.35, col = i % 4 ? p.col[0] : p.col[1];
-                if (p.tipo === 'anillo') v = 230 * (k.compacto ? 0.65 : 1); if (p.tipo === 'sauce') { vida = azar(1.8, 2.6); roce = 0.2; col = '#ffcf7a'; }
-                chispas.push({ x: p.x, y: p.y1, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v, vida, t: 0, col, r: azar(1, 2.2), roce, crep: p.tipo === 'crepitante' }); } };
-            // año escrito con chispas (solo en pantalla completa)
-            let letras = null; const anio = k.f.dia ? k.f.dia.getUTCFullYear() : new Date().getFullYear();
-            if (!k.compacto && W > 640) { const fs = Math.min(86, W * 0.07), off = document.createElement('canvas'); off.width = Math.ceil(W); off.height = Math.ceil(fs * 1.6);
-              const o = off.getContext('2d'); o.font = `800 ${fs}px Inter, "72", Arial, sans-serif`; o.textAlign = 'center'; o.textBaseline = 'middle'; o.fillText(`¡Feliz ${anio}!`, W / 2, off.height / 2);
-              const im = o.getImageData(0, 0, off.width, off.height).data, paso = Math.max(4, Math.round(fs / 15)), y0 = H * 0.2 - off.height / 2; letras = [];
-              for (let yy = 0; yy < off.height; yy += paso) for (let xx = 0; xx < off.width; xx += paso) if (im[(yy * off.width + xx) * 4 + 3] > 140) letras.push({ tx: xx, ty: yy + y0, sx: W / 2 + azar(-60, 60), sy: H * 0.7, d: azar(0, 0.25), c: Math.random() < 0.7 ? '#ffe08a' : '#ffffff' }); }
-            return animar(letras ? 5.6 : 4.4, (e, a, dt) => {
-              x.globalCompositeOperation = 'destination-out'; x.fillStyle = `rgba(0,0,0,${Math.min(1, 9 * dt)})`; x.fillRect(0, 0, W, H); x.globalCompositeOperation = 'lighter';
-              plan.forEach((p) => { const u = (e - p.t) / T_SUBIDA; if (u < 0 || p.listo) return; if (u >= 1) { p.listo = true; estallar(p); return; }
-                const y = p.y0 + (p.y1 - p.y0) * suave(u), yc = p.y0 + (p.y1 - p.y0) * suave(Math.max(0, u - 0.12)), gr = x.createLinearGradient(p.x, yc, p.x, y);
-                gr.addColorStop(0, 'rgba(255,220,150,0)'); gr.addColorStop(1, p.col[1]); x.globalAlpha = a; x.strokeStyle = gr; x.lineWidth = 2.4; x.lineCap = 'round'; x.shadowColor = p.col[0]; x.shadowBlur = 12;
-                x.beginPath(); x.moveTo(p.x, yc); x.lineTo(p.x + Math.sin(e * 40) * 0.6, y); x.stroke(); x.shadowBlur = 0; });
-              for (let i = chispas.length - 1; i >= 0; i--) { const p = chispas[i]; p.t += dt; if (p.t >= p.vida) { chispas.splice(i, 1); continue; }
-                const r = Math.pow(p.roce, dt), x0 = p.x, y0 = p.y; p.vx *= r; p.vy = p.vy * r + 120 * dt; p.x += p.vx * dt; p.y += p.vy * dt; const vida = 1 - p.t / p.vida;
-                x.globalAlpha = vida * a * (p.crep ? (Math.random() < 0.5 ? 1 : 0.15) : 1); x.strokeStyle = p.col; x.lineWidth = p.r * (0.5 + vida * 0.7);
-                x.beginPath(); x.moveTo(x0, y0); x.lineTo(p.x, p.y); x.stroke(); x.globalAlpha *= 0.5; x.drawImage(brillo(p.col, 6), p.x - 6, p.y - 6); }
-              if (letras) { const t0 = 2.3; letras.forEach((l) => { const u = (e - t0 - l.d) / 0.9; if (u < 0) return; const ease = suave(Math.min(1, u)), cae = Math.max(0, e - 4.3);
-                  const px = l.sx + (l.tx - l.sx) * ease, py = l.sy + (l.ty - l.sy) * ease + cae * cae * 60, tw = 0.6 + 0.4 * Math.sin(e * 9 + l.tx);
-                  x.globalAlpha = a * (u < 1 ? 0.6 : tw); x.drawImage(brillo(l.c, 4), px - 4, py - 4); }); }
-              x.shadowBlur = 0; x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+            const { W, H } = k, comp = k.compacto, esc = comp ? 0.65 : Math.min(1.15, Math.max(0.75, W / 1400));
+            const anio = k.f.dia ? k.f.dia.getUTCFullYear() : new Date().getFullYear(), anterior = anio - 1;
+            const DUR = comp ? 5 : 7.8, T_SUBIDA = 0.75, T_CAMBIO = 2.3;
+            // velo: se dibuja una vez y solo cambia su opacidad
+            const velo = lienzo(k), cvVelo = velo.canvas;
+            { const g = velo.createRadialGradient(W / 2, H * 0.4, 0, W / 2, H * 0.4, Math.max(W, H) * 0.75);
+              g.addColorStop(0, k.claro ? 'rgba(10,14,30,0.62)' : 'rgba(4,6,16,0.42)'); g.addColorStop(1, k.claro ? 'rgba(10,14,30,0.8)' : 'rgba(4,6,16,0.7)');
+              velo.fillStyle = g; velo.fillRect(0, 0, W, H); cvVelo.style.opacity = '0'; }
+            const x = lienzo(k), tx = comp || W < 520 ? null : lienzo(k);
+            const PAL = { oro: ['#ffd36b', '#fff6d8'], rojo: ['#ff5a6e', '#ffe0e5'], cian: ['#6fd6ff', '#e6f8ff'], violeta: ['#b98cff', '#f1e8ff'], verde: ['#6cf0a6', '#e3fff0'], rosa: ['#ff8fd0', '#ffe6f5'] };
+            const chispas = [], cohetes = [];
+            const mezclaHex = (a, b, t) => { const A = rgb(a), Bb = rgb(b); return `rgb(${A.map((v, i) => Math.round(v + (Bb[i] - v) * t)).join(',')})`; };
+            function estallar(px, py, tipo, col, fuerza = 1) {
+              const f = esc * fuerza, m = Math.round((comp ? 60 : tipo === 'palmera' ? 9 : tipo === 'crisantemo' ? 18 : 110) * (fuerza > 1.2 ? 1.25 : 1));
+              const ladeo = azar(0.55, 1);
+              for (let i = 0; i < m; i++) {
+                const ang = (Math.PI * 2 * i) / m + azar(-0.03, 0.03);
+                let v = 250 * f * (0.86 + Math.random() * 0.14), vida = azar(1.1, 1.6), roce = 0.32, c = col, r = azar(1.1, 2), cae = 120, centelleo = false, rastro = 0;
+                if (tipo === 'anillo') { v = 240 * f; vida = azar(1.2, 1.5); }
+                if (tipo === 'sauce') { v = 190 * f * azar(0.6, 1); vida = azar(2.4, 3.2); roce = 0.42; cae = 70; c = PAL.oro; centelleo = true; }
+                if (tipo === 'crisantemo') { v = 230 * f; vida = 0.75; }
+                if (tipo === 'palmera') { v = 300 * f; vida = 1.6; r = 3; rastro = 1; cae = 150; c = PAL.oro; }
+                let vx = Math.cos(ang) * v, vy = Math.sin(ang) * v; if (tipo === 'anillo') vy *= ladeo;
+                chispas.push({ x: px, y: py, vx, vy, vida, t: 0, col: c, r, roce, cae, centelleo, rastro, divide: tipo === 'crisantemo' });
+              }
+              if (!comp) chispas.push({ x: px, y: py, vx: 0, vy: 0, vida: 0.35, t: 0, col: col, r: 0, roce: 1, cae: 0, destello: 70 * f });
+            }
+            function dividir(p) { for (let j = 0; j < 4; j++) { const a = (Math.PI / 2) * j + Math.PI / 4 + Math.atan2(p.vy, p.vx), v = 110 * esc;
+              chispas.push({ x: p.x, y: p.y, vx: Math.cos(a) * v + p.vx * 0.3, vy: Math.sin(a) * v + p.vy * 0.3, vida: azar(0.7, 1), t: 0, col: p.col, r: 1.1, roce: 0.3, cae: 120, centelleo: true }); } }
+            // plan de lanzamientos [segundo, x, y, tipo, color]
+            const PLAN = comp
+              ? [[0.15, 0.25, 0.3, 'peonia', 'oro'], [0.7, 0.72, 0.22, 'anillo', 'cian'], [1.3, 0.45, 0.18, 'sauce', 'oro'], [1.9, 0.8, 0.3, 'peonia', 'rojo']]
+              : [[0.25, 0.18, 0.28, 'peonia', 'rojo'], [0.7, 0.82, 0.24, 'anillo', 'cian'], [1.2, 0.33, 0.14, 'crisantemo', 'oro'], [1.6, 0.68, 0.12, 'peonia', 'violeta'],
+                 [2.7, 0.12, 0.2, 'sauce', 'oro'], [3.05, 0.88, 0.3, 'peonia', 'verde'], [3.5, 0.62, 0.13, 'palmera', 'oro'], [3.9, 0.27, 0.3, 'crisantemo', 'rosa'],
+                 [4.7, 0.1, 0.24, 'peonia', 'oro'], [4.78, 0.9, 0.18, 'anillo', 'rojo'], [4.9, 0.5, 0.1, 'sauce', 'oro'], [5.0, 0.72, 0.3, 'peonia', 'cian'], [5.08, 0.3, 0.16, 'peonia', 'violeta']];
+            PLAN.forEach(([t, px, py, tipo, c]) => cohetes.push({ t, x0: W * px + azar(-30, 30), x1: W * px, y0: H + 10, y1: H * py, tipo, col: PAL[c], hecho: false }));
+            // purpurina dorada que cae al final
+            const polvo = comp ? [] : Array.from({ length: Math.round(Math.min(110, W / 12)) }, () => ({ x: azar(0, W), y: azar(-H * 0.7, -10), v: azar(40, 90), r: azar(0.8, 2), f: azar(0, 6.3), t0: azar(2.4, 3.6) }));
+            // año: «2026» → «2027» como un contador, con brillo que lo recorre
+            const fs = tx ? Math.min(168, Math.max(84, W * 0.11)) : 0, cy = H * 0.42;
+            const fuente = `800 ${fs}px Inter, "72", Arial, sans-serif`, oro = (c, y) => { const g = c.createLinearGradient(0, y - fs * 0.5, 0, y + fs * 0.45);
+              g.addColorStop(0, '#fff7d6'); g.addColorStop(0.38, '#f6d27a'); g.addColorStop(0.62, '#c08d2e'); g.addColorStop(1, '#ffe7a3'); return g; };
+            let pre = '', dA = '', dB = '', anchoPre = 0, ancho = 0;
+            if (tx) { tx.font = fuente; const sA = String(anterior), sB = String(anio); let n = 0; while (n < sA.length && sA[n] === sB[n]) n++;
+              pre = sB.slice(0, n); dA = sA.slice(n); dB = sB.slice(n); anchoPre = tx.measureText(pre).width; ancho = anchoPre + Math.max(tx.measureText(dA).width, tx.measureText(dB).width); }
+            function anioEn(e, a) {
+              tx.clearRect(0, 0, W, H); if (e < 0.5) return;
+              const ap = suave((e - 0.5) / 0.6) * a, x0 = W / 2 - ancho / 2, sube = (1 - suave((e - 0.5) / 0.8)) * 18;
+              tx.save(); tx.globalAlpha = ap; tx.font = fuente; tx.textBaseline = 'middle'; tx.textAlign = 'left';
+              tx.shadowColor = 'rgba(255,196,90,0.55)'; tx.shadowBlur = 28; tx.fillStyle = oro(tx, cy + sube);
+              tx.fillText(pre, x0, cy + sube);
+              const u = Math.max(0, Math.min(1, (e - T_CAMBIO) / 0.55)), ue = u < 1 ? 1 - Math.pow(1 - u, 3) * (1 - 1.7 * u * (1 - u)) : 1;
+              tx.save(); tx.beginPath(); tx.rect(x0 + anchoPre - 4, cy - fs * 0.62, ancho, fs * 1.2); tx.clip();
+              if (u < 1) { tx.globalAlpha = ap * (1 - u); tx.fillText(dA, x0 + anchoPre, cy + sube - ue * fs * 0.95); }
+              if (u > 0) { tx.globalAlpha = ap; tx.fillStyle = oro(tx, cy + sube + (1 - ue) * fs * 0.95); tx.fillText(dB, x0 + anchoPre, cy + sube + (1 - ue) * fs * 0.95); }
+              tx.restore();
+              // brillo que recorre el número una vez
+              const b = (e - T_CAMBIO - 0.6) / 1.1;
+              if (b > 0 && b < 1) { tx.shadowBlur = 0; tx.globalCompositeOperation = 'source-atop'; const bx = x0 - 80 + (ancho + 160) * b, g = tx.createLinearGradient(bx - 70, 0, bx + 70, 0);
+                g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, 'rgba(255,255,255,0.85)'); g.addColorStop(1, 'rgba(255,255,255,0)'); tx.globalAlpha = ap; tx.fillStyle = g; tx.fillRect(bx - 70, cy - fs, 140, fs * 2); }
+              tx.restore();
+              // saludo
+              const s = suave((e - T_CAMBIO - 0.35) / 0.7);
+              if (s > 0) { tx.save(); tx.globalAlpha = s * a; tx.font = `600 ${Math.round(Math.max(13, fs * 0.15))}px Inter, "72", Arial, sans-serif`; tx.textAlign = 'center'; tx.textBaseline = 'middle';
+                if ('letterSpacing' in tx) tx.letterSpacing = `${(0.32 * Math.max(13, fs * 0.15)).toFixed(1)}px`; tx.fillStyle = '#fbe8b8'; tx.shadowColor = 'rgba(0,0,0,0.5)'; tx.shadowBlur = 8;
+                tx.fillText('FELIZ AÑO NUEVO', W / 2, cy + fs * 0.62 + (1 - s) * 8); tx.restore(); }
+            }
+            let cambio = false;
+            return animar(DUR, (e, a, dt) => {
+              cvVelo.style.opacity = String(Math.min(suave(e / 0.6), a));
+              x.globalCompositeOperation = 'destination-out'; x.fillStyle = `rgba(0,0,0,${Math.min(1, 8 * dt)})`; x.fillRect(0, 0, W, H); x.globalCompositeOperation = 'lighter';
+              if (tx && !cambio && e >= T_CAMBIO + 0.25) { cambio = true; estallar(W / 2 - ancho / 2 + anchoPre + ancho * 0.12, cy, 'anillo', PAL.oro, 1.35); }
+              cohetes.forEach((p) => { const u = (e - p.t) / T_SUBIDA; if (u < 0 || p.hecho) return; if (u >= 1) { p.hecho = true; estallar(p.x1, p.y1, p.tipo, p.col); return; }
+                const s = suave(u), px = p.x0 + (p.x1 - p.x0) * s + Math.sin(e * 30 + p.t) * 0.8, py = p.y0 + (p.y1 - p.y0) * s;
+                x.globalAlpha = a; x.strokeStyle = p.col[1]; x.lineWidth = 2; x.lineCap = 'round'; x.beginPath(); x.moveTo(p.lx ?? px, p.ly ?? py); x.lineTo(px, py); x.stroke();
+                x.drawImage(brillo(p.col[1], 5), px - 5, py - 5); p.lx = px; p.ly = py;
+                if (Math.random() < 0.7) chispas.push({ x: px, y: py, vx: azar(-20, 20), vy: azar(20, 60), vida: azar(0.3, 0.6), t: 0, col: ['#ffcf7a', '#fff1c9'], r: 0.9, roce: 0.4, cae: 90 }); });
+              for (let i = chispas.length - 1; i >= 0; i--) { const p = chispas[i]; p.t += dt;
+                if (p.t >= p.vida) { chispas.splice(i, 1); if (p.divide) dividir(p); continue; }
+                const vida = 1 - p.t / p.vida;
+                if (p.destello) { x.globalAlpha = a * vida * vida * 0.35; const rr = p.destello * (0.5 + 0.5 * (1 - vida)); x.drawImage(brillo(p.col[0], 32), p.x - rr, p.y - rr, rr * 2, rr * 2); continue; }
+                const r = Math.pow(p.roce, dt), x0 = p.x, y0 = p.y; p.vx *= r; p.vy = p.vy * r + p.cae * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+                const tono = p.t < 0.25 ? mezclaHex(p.col[1], p.col[0], p.t / 0.25) : p.col[0];
+                x.globalAlpha = vida * a * (p.centelleo && vida < 0.6 ? (Math.random() < 0.55 ? 1 : 0.1) : 1); x.strokeStyle = tono; x.lineWidth = p.r * (0.45 + vida * 0.75); x.lineCap = 'round';
+                x.beginPath(); x.moveTo(x0, y0); x.lineTo(p.x, p.y); x.stroke();
+                if (p.rastro && Math.random() < 0.5) chispas.push({ x: p.x, y: p.y, vx: azar(-15, 15), vy: azar(10, 40), vida: azar(0.4, 0.8), t: 0, col: PAL.oro, r: 0.9, roce: 0.4, cae: 60, centelleo: true });
+                x.globalAlpha *= 0.55; x.drawImage(brillo(p.col[0], 6), p.x - 6, p.y - 6); }
+              polvo.forEach((d) => { if (e < d.t0) return; d.y += d.v * dt; const px = d.x + Math.sin(e * 1.6 + d.f) * 10, tw = 0.45 + 0.55 * Math.abs(Math.sin(e * 5 + d.f));
+                x.globalAlpha = a * tw * 0.9; x.drawImage(brillo('#ffe3a0', 4), px - 4 * d.r, d.y - 4 * d.r, 8 * d.r, 8 * d.r); });
+              x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+              if (tx) anioEn(e, a);
             }, fin);
           },
           confeti(k, fin) {
