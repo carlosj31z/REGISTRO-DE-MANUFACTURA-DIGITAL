@@ -536,6 +536,11 @@ function nombreDelMensaje(ix, texto) {
   if (!ix || (vale && D.explorar(ix, n, { limite: 1 }).exacto)) return vale ? n : '';
   return D.nombreEnTexto(ix, texto, esDelPedido) || (vale ? n : '');
 }
+/** ¿El mensaje nombra un producto que está en SAP? */
+async function hayProducto(texto) {
+  const ix = await datos(), n = ix ? nombreDelMensaje(ix, texto) : '';
+  return pareceNombre(n) && D.explorar(ix, n, { limite: 1 }).exacto;
+}
 /** Números sin etiqueta: con los datos se sabe si son un RMD, una orden o lote, o un material. */
 async function clasificar(sueltos) {
   const ix = await datos();
@@ -586,12 +591,12 @@ function siguientePaso(d, ctx) {
   if (d.flujo === 'consulta') {
     if (!d.descripcion) return ['descripcion', PREGUNTA.descripcion(d)];
     if (d.op === undefined && d.material === undefined && !d.rmd) return ['opConsulta', PREGUNTA.opConsulta];
-    if (d.opcFam) return ['elegirFamilia', lista('Encontré varios RMD. ¿Cuál es?', d.opcFam.map(textoOpcionFamilia))];
+    if (d.opcFam) return ['elegirRmd', ''];
     if (tieneUbicacion(d) && !d.etapa) return ['etapa', lista('¿De qué etapa es el RMD?', d.opcEtapas || ETAPAS)];
     return ['registrar', ''];
   }
   if (!tieneUbicacion(d)) return ['ubicar', lista('¿Cómo ubico el RMD?', opcionesUbicar(d, ctx).map((o) => o[1]))];
-  if (d.opcFam) return ['elegirFamilia', lista('Encontré varios RMD con esos datos. ¿Cuál es?', d.opcFam.map(textoOpcionFamilia))];
+  if (d.opcFam) return ['elegirRmd', ''];
   if (!d.etapa) return ['etapa', lista('¿De qué etapa es el RMD?', d.opcEtapas || ETAPAS)];
   if (d.flujo === 'lectura') return ['registrar', ''];
   if (!tieneItems(d)) return ['numeros', PREGUNTA.numeros];
@@ -601,7 +606,6 @@ function siguientePaso(d, ctx) {
   return ['confirmar', ''];
 }
 
-const textoOpcionFamilia = (f) => `${nombreRmd(f)} (${[f.etapa, f.planta && `Planta ${f.planta}`, f.etiqueta].filter(Boolean).join(', ')})`;
 const itemsDe = (d) => (porNombre(d) ? d.nombres.map((n) => `«${n}»`) : d.nums || []);
 
 // ---------------------------------------------------------------- listas y fichas
@@ -619,7 +623,7 @@ function presentarGrupos(grupos, { elegir: escoger = false } = {}) {
   return { texto, bloque: { tipo: 'lista', grupos: g, ...(escoger ? { elegir: true } : {}) } };
 }
 
-const pedirVarias = (n, total) => `Pedir las ${n} plantillas${n === total ? '' : ' disponibles'}`;
+const pedirVarias = (n, total, lectura = 'plantilla') => `Pedir ${lectura === 'pdf' ? `los ${n} PDF` : `las ${n} plantillas`}${n === total ? '' : ' disponibles'}`;
 
 /** Los RMD de una lista por etapa, o por situación del control de cambio. */
 /** Cómo se pide esa misma lista en el explorador del chat web o en Excel, o null si es una lista suelta. */
@@ -885,7 +889,7 @@ export async function atender(quien, texto) {
   };
 
   // Todo lo que hay de un producto, por su nombre.
-  const explorarTexto = async (texto, { etapas = [], planta = '' } = {}) => {
+  const explorarTexto = async (texto, { etapas = [], planta = '', nota = '' } = {}) => {
     const r = await buscarPorNombre(texto, etapas, planta);
     // «¿por qué está suspendido …?», «¿por qué devolvieron …?»: primero los que están así.
     const S = r && /\bpor que\b/.test(plano(t)) && D.SITUACIONES[situacionDe(x.corregido)];
@@ -895,6 +899,7 @@ export async function atender(quien, texto) {
     if (!r) return responder('menu', 'Ahora no tengo los datos de SAP para buscar por nombre. Escríbame el código de RMD, el material o el lote, por favor.\n\n0. Volver al menú', {});
     if (!r.total) return responder('buscar', `No encontré RMD Autorizados, Ingresados ni Suspendidos con «${texto}». Pruebe con otra palabra del nombre, el material o el código de RMD.\n\n0. Volver al menú`, {});
     const notas = [
+      ...(nota ? [nota] : []),
       ...(r.exacto ? [] : [`No encontré «${texto}» tal cual; lo más parecido es:`]),
       ...(r.sinEtapa ? [`No tiene RMD de ${etapas.join(' ni ')}; tiene:`] : []),
       ...(r.sinPlanta ? [`No tiene RMD en la planta ${r.sinPlanta}; tiene:`] : []),
@@ -953,7 +958,10 @@ export async function atender(quien, texto) {
     if (!ix || !ix.porOrden.size) return responder('menu', 'Ahora no tengo las órdenes de producción cargadas. Escríbame el número de lote u orden, por favor.\n\n0. Volver al menú', {});
     const r = D.proximasOrdenes(ix, { etapas, texto, limite: LISTA_MAX });
     const de = [texto && texto.toUpperCase(), etapas.length && unir(etapas)].filter(Boolean).join(' en ');
-    if (!r.total) return responder('buscar', `No hay órdenes próximas${de ? ` de ${de}` : ''} en los datos de SAP.\n\n0. Volver al menú`, {});
+    if (!r.total) {
+      const no = `No hay órdenes próximas${de ? ` de ${de}` : ''} en SAP${ix.opsHasta ? ` hasta el ${D.fmtFecha(ix.opsHasta)}` : ''}.`;
+      return texto ? explorarTexto(texto, { etapas, nota: no }) : responder('buscar', `${no}\n\n0. Volver al menú`, {});
+    }
     const grupos = [], l = [];
     for (const { op, fams, etapas: et } of r.ordenes) {
       const dia = op.inicio ? op.inicio.toLocaleDateString('es-PE', { timeZone: 'America/Lima', weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }) : 'Sin fecha';
@@ -1036,11 +1044,21 @@ export async function atender(quien, texto) {
       return responderConfirmar(o, [notas.join('\n'), aviso, sinAut, nombres].filter(Boolean).join('\n\n'));
     }
     if (p === 'ubicar') o.opcUbicar = opcionesUbicar(o, ctx).map((u) => u[0]);
+    // Un material con varios RMD (o un código repetido en SAP): se elige entre los que hay, con su versión, y no una etapa a ciegas.
+    if (p === 'elegirRmd' || (p === 'etapa' && o.opcEtapas && o.material && !o.op)) {
+      const ix = await datos();
+      const fams = !ix ? [] : o.opcFam ? o.opcFam.map((f) => D.resumenFamilia(ix, f.linaje)) : depurar(D.ubicar(ix, { material: o.material }).familias);
+      if (fams.length) {
+        return elegirEnLista({ familias: fams, total: fams.length }, { ...o, opcFam: undefined, opcEtapas: undefined }, '', notas.join('\n'),
+          { titulo: o.material ? `Material ${o.material}` : `RMD ${o.rmd}` });
+      }
+      if (p === 'elegirRmd') return responder('etapa', `${pre}${lista('¿De qué etapa es el RMD?', ETAPAS)}`, { ...o, opcFam: undefined, etapa: '' });
+    }
     return responder(p, pre + pregunta, o);
   };
 
   // Un producto escrito por su nombre dentro de un pedido: se elige el RMD y el pedido sigue. Para una plantilla, también todas.
-  const elegirEnLista = async (r, base, nombre = '', intro = '', { etapas = [], planta = '' } = {}) => {
+  const elegirEnLista = async (r, base, nombre = '', intro = '', { etapas = [], planta = '', titulo = nombre.toUpperCase() } = {}) => {
     const falta = r.sinPlanta ? `No tiene RMD en la planta ${r.sinPlanta}; tiene:` : r.sinEtapa ? 'No tiene RMD de esa etapa; tiene:' : '';
     if (r.total === 1 && !falta) {
       const f = infoFamilia(r.familias[0]);
@@ -1050,9 +1068,9 @@ export async function atender(quien, texto) {
     }
     const vista = r.familias.slice(0, LISTA_MAX);
     const { texto: filas, bloque } = presentarGrupos(gruposDeFamilias(vista), { elegir: true });
-    const lp = base.lectura === 'plantilla' ? L.clasificar(r.familias, 'plantilla').listas.map((f) => f.linaje) : [];
-    const cabeza = [intro, !intro.includes(falta) && falta, `${nombre ? `${nombre.toUpperCase()} · ` : ''}${cuentasTexto(D.cuentasDe(r.familias), r.total)}. ¿${r.total === 1 ? 'Es este' : 'De cuál es'}?`].filter(Boolean).join('\n');
-    const cola = [...(lp.length >= 2 ? [`${vista.length + 1}. ${pedirVarias(lp.length, r.familias.length)}`] : []), '0. Ninguno, volver al menú'].join('\n');
+    const lp = ['plantilla', 'pdf'].includes(base.lectura) ? L.clasificar(r.familias, base.lectura).listas.map((f) => f.linaje) : [];
+    const cabeza = [intro, !intro.includes(falta) && falta, `${titulo ? `${titulo} · ` : ''}${cuentasTexto(D.cuentasDe(r.familias), r.total)}. ¿${r.total === 1 ? 'Es este' : 'De cuál es'}?`].filter(Boolean).join('\n');
+    const cola = [...(lp.length >= 2 ? [`${vista.length + 1}. ${pedirVarias(lp.length, r.familias.length, base.lectura)}`] : []), '0. Ninguno, volver al menú'].join('\n');
     const nota = r.total > vista.length ? `Se muestran ${vista.length} de ${r.total}: escriba más del nombre o la etapa para acotar.` : '';
     return responder('elegirProducto', [cabeza, filas, nota, cola].filter(Boolean).join('\n\n'), { ...base, opcProd: vista.map(infoFamilia), lp, buscado: r.exacto ? { nombre, etapas, planta, total: r.total } : undefined }, [], {
       bloques: [{ tipo: 'texto', texto: cabeza }, bloque, ...(nota ? [{ tipo: 'nota', texto: nota }] : []), { tipo: 'texto', texto: cola }],
@@ -1194,7 +1212,7 @@ export async function atender(quien, texto) {
     if (intencion === 'explorar' || intencion === 'ordenes') {
       const nombre = nombreDelMensaje(await datos(), t), etapas = L.etapasDeTexto(t);
       if (intencion === 'ordenes') return responderOrdenes({ etapas, texto: nombre });
-      return nombre ? explorarTexto(nombre, { etapas, planta: plantaDe(t) }) : excel ? responderTodo() : arrancar('buscar');
+      return nombre ? explorarTexto(nombre, { etapas, planta: plantaDe(t) }) : excel || /\btodos?\b/.test(plano(t)) ? responderTodo() : arrancar('buscar');
     }
     // «Habilitar el paso a texto para ingresar…»: cambiar el tipo de dato lo hace el analista.
     if (intencion === 'habilitar' && xx.tipoDato && !xx.que && !xx.predNum) {
@@ -1248,7 +1266,6 @@ export async function atender(quien, texto) {
     if (paso === 'sinVersion') return textoSinVersion(d, d.nOtros);
     if (paso === 'etapa') return lista('¿De qué etapa es el RMD?', d.opcEtapas || ETAPAS);
     if (paso === 'ubicar') return lista('¿Cómo ubico el RMD?', opcionesUbicar(d, ctx).map((o) => o[1]));
-    if (paso === 'elegirFamilia') return lista('¿Cuál es el RMD?', (d.opcFam || []).map(textoOpcionFamilia));
     if (paso === 'queNecesita') return queNecesitaTexto(d);
     if (paso === 'faqAccion') return lista('', [(OPCIONES_MENU.find((o) => o[0] === d.accion) || OPCIONES_MENU[0])[1]]).replace(/^\n/, '');
     if (paso === 'confirmar') return `Resumen:\n${resumen(d)}\n\n${confirmarTexto(d)}`;
@@ -1257,7 +1274,7 @@ export async function atender(quien, texto) {
     if (paso === 'queEsNumero') return PREGUNTA.queEsNumero(d.numDuda || '');
     if (paso === 'pasarAnalista') return PREGUNTA.pasarAnalista;
     if (paso === 'otroCambio') return PREGUNTA.otroCambio;
-    if (paso === 'elegirProducto') return `Escriba el número del RMD (1 a ${(d.opcProd || []).length})${(d.lp || []).length >= 2 ? ` o ${d.opcProd.length + 1} para pedir todas las plantillas` : ''}.\n\n0. Ninguno, volver al menú`;
+    if (paso === 'elegirProducto') return `Escriba el número del RMD (1 a ${(d.opcProd || []).length})${(d.lp || []).length >= 2 ? ` o ${d.opcProd.length + 1} para pedir${d.lectura === 'pdf' ? ' todos los PDF' : ' todas las plantillas'}` : ''}.\n\n0. Ninguno, volver al menú`;
     return menu(quien, 'menu');
   };
 
@@ -1270,9 +1287,12 @@ export async function atender(quien, texto) {
     return responder(ofrece ? 'faqAccion' : 'menu', `${r.respuesta}\n\n${cola}`, ofrece ? { accion: ofrece[0] } : {});
   };
 
+  const flujoActual = d.lectura === 'estado' ? (d.enfoque === 'flujo' ? 'flujo' : 'estado') : d.lectura || (d.accion === 'configurar_decimal' ? 'decimales' : d.accion) || d.flujo;
+  // Otro pedido escrito completo mientras se llenaba uno («¿quién tiene el RMD 22…?» cuando se le pedía la etapa de una plantilla).
+  const otroPedido = () => d.flujo !== 'consulta' && x.puntaje >= 4 && FLUJOS[x.intencion] !== undefined && x.intencion !== flujoActual;
+
   // Mensaje que no encaja con la pregunta del paso: un pedido nuevo, una duda o, si no, se repregunta.
   const noEncaja = async (motivo = 'Disculpe, no le entendí.') => {
-    const flujoActual = d.lectura === 'estado' ? (d.enfoque === 'flujo' ? 'flujo' : 'estado') : d.lectura || (d.accion === 'configurar_decimal' ? 'decimales' : d.accion) || d.flujo;
     // Una duda escrita como pregunta y sin datos de un RMD («¿qué es la vigente?»): se responde y se sigue donde estaba.
     if (x.pregunta && !(x.lote || x.material || x.rmd || (x.sueltos && x.sueltos.length)) && !x.numeros.length) {
       const r = responderPregunta(t);
@@ -1432,24 +1452,31 @@ export async function atender(quien, texto) {
       if (/[a-zñ]{3,}/i.test(t) && !(x.intencion && x.puntaje >= 5)) return buscarYElegir(t);
       return noEncaja();
     }
-    case 'elegirProducto':
-    case 'elegirFamilia': {
-      const opciones = (paso === 'elegirProducto' ? d.opcProd : d.opcFam) || [];
-      const todas = paso === 'elegirProducto' && (d.lp || []).length >= 2;
+    case 'elegirProducto': {
+      const opciones = d.opcProd || [];
+      const todas = (d.lp || []).length >= 2;
       const n = k(opciones.length + (todas ? 1 : 0));
       if (n > opciones.length) {
         const ix = await datos();
-        return responderLote(d.lp.map((x2) => ix && D.resumenFamilia(ix, x2)).filter((r) => r && r.visible));
+        return responderLote(d.lp.map((x2) => ix && D.resumenFamilia(ix, x2)).filter((r) => r && r.visible), { lectura: d.lectura || 'plantilla' });
       }
-      if (n) {
-        const f = opciones[n - 1];
-        const o = { ...d, fam: f, rmd: f.rmd, etapa: f.etapa, opcProd: undefined, opcFam: undefined };
+      // «acondicionado», «los de Lima»: entre los que se muestran (si la lista salió de un nombre, se vuelve a buscar más abajo).
+      const deEtapas = L.etapasDeTexto(t);
+      const quedan = n || x.intencion || d.buscado || !(deEtapas.length || acotado.planta) ? []
+        : opciones.filter((f) => (!deEtapas.length || deEtapas.includes(f.etapa)) && (!acotado.planta || f.planta === acotado.planta));
+      if (quedan.length > 1 && quedan.length < opciones.length) {
+        const ix = await datos(), fams = quedan.map((f) => ix && D.resumenFamilia(ix, f.linaje)).filter(Boolean);
+        if (fams.length) return elegirEnLista({ familias: fams, total: fams.length }, { ...d, opcProd: undefined }, '');
+      }
+      if (n || quedan.length === 1) {
+        const f = n ? opciones[n - 1] : quedan[0];
+        const o = { ...d, fam: f, rmd: f.rmd, etapa: f.etapa, opcProd: undefined };
         if (!o.op) o.material = o.material || f.material;
         o.resuelto = claveUbic(o);
         if (!o.flujo) return responder('queNecesita', queNecesitaTexto(o), o);
         return avanzar(o);
       }
-      if (paso === 'elegirProducto' && !x.intencion) {
+      if (!x.intencion) {
         // «acondicionado», «los de Lima», «x 100»: la misma lista, con menos opciones.
         const b = d.buscado || {}, dicho = L.etapasDeTexto(t), etapas = dicho.length ? dicho : b.etapas || [], planta = acotado.planta || b.planta || '';
         const nombre = `${b.nombre} ${nombreConsulta(t)}`.trim(), r = b.nombre ? await buscarPorNombre(nombre, etapas, planta) : null;
@@ -1520,7 +1547,7 @@ export async function atender(quien, texto) {
       if (n === 1) return responder('opNumero', PREGUNTA.opNumero, { ...d, material: undefined });
       if (n === 2) return responder('material', PREGUNTA.material, { ...d, op: '' });
       if (n === 3) return avanzar({ ...d, op: '', material: '' });
-      if (/^(no|ninguno|ninguna|general)\b/.test(x.corregido)) return avanzar({ ...d, op: '', material: '' });
+      if (/^(no|((de|es de|para) )?(ninguno|ninguna|nadie)|((es|en|una duda|es una duda|algo) )?general)\b/.test(x.corregido)) return avanzar({ ...d, op: '', material: '' });
       return ubicacionLibre();
     }
     case 'trasEstado': {
@@ -1594,6 +1621,7 @@ export async function atender(quien, texto) {
 
   // En un paso que pide la ubicación: lote, material, RMD o nombre del producto escritos de cualquier forma.
   async function ubicacionLibre() {
+    if (otroPedido()) return noEncaja();
     if (x.lote || x.material || x.rmd) return avanzar(absorber(d, x));
     if (x.sueltos.length) {
       const c = await clasificar(x.sueltos);
@@ -1608,6 +1636,7 @@ export async function atender(quien, texto) {
 
   // Si trae la ubicación (por ejemplo corrige el lote mientras se le pide la etapa), se toma; si no, no encaja.
   async function ubicacionOEncaja() {
+    if (otroPedido()) return noEncaja();
     if (x.lote || x.material || x.rmd) return avanzar(absorber(d, x));
     return noEncaja();
   }
@@ -1666,7 +1695,7 @@ export async function atender(quien, texto) {
     if (x.intencion === 'ordenes' || (x.intencion === 'explorar' && !conDatos)) return arrancar(x.intencion, x);
     if (x.intencion && FLUJOS[x.intencion] !== undefined && (x.puntaje >= 4 || !x.pregunta)) {
       // Una duda escrita como pregunta, sin datos de un RMD («¿qué pasos no llevan predecesor?»): se responde.
-      if (x.pregunta && !conDatos && !x.numeros.length) {
+      if (x.pregunta && !conDatos && !x.numeros.length && !(x.intencion === 'estado' && await hayProducto(t))) {
         const r = responderPregunta(t);
         if (r && r.puntaje >= 6) return responderDuda(r);
       }
@@ -1677,8 +1706,10 @@ export async function atender(quien, texto) {
     const nombre = nombreDelMensaje(await datos(), t), etapas = L.etapasDeTexto(t), planta = plantaDe(t);
     const b = !conDatos && pareceNombre(nombre) ? await buscarPorNombre(nombre, etapas, planta) : null;
     const esProducto = Boolean(b && b.total && b.exacto);
-    if (excel && !esProducto && !conDatos && !x.numeros.length) return /\bordenes\b/.test(plano(t)) ? responderOrdenes({ etapas, texto: '' }) : responderTodo();
+    if (excel && !x.pregunta && !esProducto && !conDatos && !x.numeros.length) return /\bordenes\b/.test(plano(t)) ? responderOrdenes({ etapas, texto: '' }) : responderTodo();
     if (esProducto && !x.pregunta && t.split(/\s+/).length <= 14) return explorarTexto(nombre, { etapas, planta });
+    // «¿por qué está suspendida la amoxicilina en suspensión?»: de ese producto, no lo que significa suspendido.
+    if (esProducto && x.pregunta && situacionDe(x.corregido)) return explorarTexto(nombre, { etapas, planta });
     const r = responderPregunta(t);
     if (r && (x.pregunta || r.puntaje >= 6)) return responderDuda(r);
     if (esProducto && x.pregunta) return explorarTexto(nombre, { etapas, planta });

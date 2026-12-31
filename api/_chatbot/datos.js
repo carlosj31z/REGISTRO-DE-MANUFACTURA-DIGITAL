@@ -32,6 +32,8 @@ const ABREVIADAS = {
 };
 const ABREVIA = new Map(Object.entries(ABREVIADAS).flatMap(([c, l]) => l.split(' ').map((w) => [w, c])));
 const termino = (w) => ABREVIA.get(w) || (Object.hasOwn(ABREVIADAS, w) ? w : raiz(w));
+/** Una forma o envase con un error de tipeo («jarave» → «jbe»), o ''. */
+const formaParecida = (w) => { if (w.length >= 5) for (const [k, c] of ABREVIA) if (k.length >= 5 && distancia(k, w, 1) <= 1) return c; return ''; };
 /** Las cifras aparte de su unidad o su envase: «500mg» → «500 mg», «CJAx100» → «cja x 100». */
 const separarCifras = (t) => plano(t).replace(/([a-zñ])x(?=\d)/g, '$1 x ').replace(/(\d)(?=[a-zñ])/g, '$1 ').replace(/([a-zñ])(?=\d)/g, '$1 ');
 /** Las palabras de un nombre. «SUS» es suspensión, salvo en «sus presentaciones». */
@@ -203,7 +205,7 @@ export function construirIndice(valores, fechas = {}) {
   const generado = (preciso && preciso.generado) || fechas[CLAVES.preciso] || fechas[CLAVES.detalle] || '';
   const ix = {
     vacio: versiones.length === 0, versiones, porLinaje, porCodigo, porMaterial, detalle, porOrden, porLote, opsPorMaterial, opsPorRmd, flujo,
-    buscador: [], generado: fechaDe(generado), opsDesde: fechaDe(opsV && opsV.desde), opsGenerado: fechaDe(opsV && opsV.generado),
+    buscador: [], generado: fechaDe(generado), opsDesde: fechaDe(opsV && opsV.desde), opsHasta: fechaDe(opsV && opsV.hasta), opsGenerado: fechaDe(opsV && opsV.generado),
     _res: new Map(), _porCc: null,
   };
   // Buscador por descripción: una entrada por master que se muestra (con una versión Autorizada, Ingresada o Suspendida),
@@ -387,22 +389,32 @@ function buscarInicios(ix, texto) {
     .map((e) => ({ linaje: e.linaje, primero: e.inicios.startsWith(` ${q[0]}`) })).sort((a, b) => Number(b.primero) - Number(a.primero));
 }
 
+/** Cuántos masters llevan cada término en su nombre. */
+function vocabulario(ix) {
+  if (!ix._voc) {
+    ix._voc = new Map();
+    for (const e of ix.buscador) for (const w of e.terminos) ix._voc.set(w, (ix._voc.get(w) || 0) + 1);
+  }
+  return ix._voc;
+}
+
 /** Busca masters por la descripción del producto («paracetamol 500 tab»): coincidencia de palabras con tolerancia a errores. */
 export function buscarProducto(ix, texto, { etapa, limite = 60 } = {}) {
   const q = palabrasDe(texto).filter((w) => !/^(x|rmd|rmds|estado|plantilla|plantillas|pdf|master|del|producto|productos|version|ficha|ver|buscar|todos|todas|presentaciones|presentacion)$/.test(w));
   if (!q.length) return [];
-  const terminos = q.map(termino);
+  const voc = vocabulario(ix);
+  const terminos = q.map((w) => { const x = termino(w); return voc.has(x) ? x : formaParecida(w) || x; });
   const salida = [];
   for (const e of ix.buscador) {
     if (etapa && e.etapa !== etapaNormal(etapa)) continue;
-    let puntos = 0, todos = true;
+    let puntos = 0, todos = true, dentro = false;
     for (const [i, t] of terminos.entries()) {
       if (e.terminos.has(t)) { puntos += /^\d/.test(t) ? 3 : 2; continue; }
       if (t.length >= 4 && [...e.terminos].some((x) => x.length >= 4 && distancia(x, t, 1) <= 1)) { puntos += 1.5; continue; }
-      if (q[i].length >= 3 && !/^\d/.test(q[i]) && e.plano.includes(q[i])) { puntos += 1; continue; }
+      if (q[i].length >= 3 && !/^\d/.test(q[i]) && e.plano.includes(q[i])) { puntos += 1; dentro = true; continue; }
       todos = false;
     }
-    if (puntos > 0) salida.push({ linaje: e.linaje, desc: e.desc, etapa: e.etapa, puntos: puntos + (todos ? 3 : 0), todos, fuerte: todos && puntos >= 1.5 * terminos.length });
+    if (puntos > 0) salida.push({ linaje: e.linaje, desc: e.desc, etapa: e.etapa, puntos: puntos + (todos ? 3 : 0), todos, fuerte: todos && !dentro });
   }
   salida.sort((a, b) => b.puntos - a.puntos || a.desc.localeCompare(b.desc));
   // Si hay masters con todas las palabras completas, los que solo las contienen dentro de otra palabra no se muestran.
@@ -422,13 +434,10 @@ const RE_UNIDO = /^(?:\d+|x|de|con|en|la|y|mg|mcg|g|gr|kg|ml|l|ui|cc|%)$/;
  * palabras que están en los nombres del catálogo y que empieza por una poco común. '' si no hay ninguno.
  */
 export function nombreEnTexto(ix, texto, fuera = null) {
-  if (!ix._voc) {
-    ix._voc = new Map();
-    for (const e of ix.buscador) for (const w of e.terminos) ix._voc.set(w, (ix._voc.get(w) || 0) + 1);
-  }
+  const voc = vocabulario(ix);
   const limpio = plano(texto).replace(/(?<![\w.])\d+(?:\.\d+){2,}(?![\w.])/g, ' | ').replace(/\b(?:a|con|de)?\s*\d\s+decimal\w*/g, ' | ').replace(/[\n;:]+/g, ' | ');
   const ws = separarCifras(limpio).split(/[^a-z0-9ñ%|]+/).filter(Boolean);
-  const veces = (w) => ix._voc.get(termino(w)) || 0, raro = Math.max(12, ix.buscador.length * 0.05);
+  const veces = (w) => voc.get(termino(w)) || 0, raro = Math.max(12, ix.buscador.length * 0.05);
   const deFuera = (w) => Boolean(fuera && fuera(w));
   let mejor = null;
   for (let i = 0; i < ws.length; i++) {

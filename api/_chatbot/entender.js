@@ -78,7 +78,14 @@ const REGLAS = [
   ['ayuda', 6, /^(ayuda|help|\?+|opciones)$|\bque (puedes|puede|sabes|sabe) hacer\b|\bcomo (funciona|te uso|lo uso|se usa)\b|\b(en )?que me (puedes|puede) ayudar\b/],
   ['explorar', 5, /\b(buscar|busca|busque|buscame|ficha|explorar|presentaciones|todos los rmd|que (rmd )?(hay|tiene|tienen) de)\b/],
   ['ordenes', 6, /\b(proximas?|siguientes?) (ordenes|op|ops|lotes)\b|\bque (se )?(viene|fabrica|produce|programa)\w*\b|\bordenes (de|del|programadas)\b/],
+  ['ordenes', 6, /\bcuando (?:es|toca|hay(?! que)|sale\w*|inici\w*|empiez\w*|arranc\w*|entra\w*|se (?:va a |van a |vuelve a )?(?:fabric|produ|envas|acondicion|program|hac|hag|inspeccion|recubr|saca|saqu)\w*)\b(?!.*\b(?:autoriz|aprob|suspend|devuel|version)\w*)/],
   ['faq', 6, /\bpreguntas? frecuentes?\b/],
+  // Una sola palabra, como quien toca una opción del menú.
+  ['consulta', 6, /^(una |hacer una |otra )?(consulta|consultas|consultar|duda|analista)( (al|con el|para el|de) analista)?$/],
+  ['mis', 6, /^(ver )?(las )?solicitudes$/],
+  ['faq', 6, /^(preguntas|dudas)$/],
+  ['ordenes', 6, /^(ver )?(las )?(ordenes|ops)( de produccion)?$/],
+  ['explorar', 5, /^(ver |todos )?(los |el |un )?(rmds?|productos?|todos|todo)$/],
 ];
 
 const RE_SALUDO = /^(hola|holi|buen[oa]s?( dias| tardes| noches)?|saludos|que tal|buen dia|alo|hey|ola|buenas)\b/;
