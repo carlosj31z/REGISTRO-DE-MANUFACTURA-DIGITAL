@@ -20765,8 +20765,8 @@ async function maybeAutoStartTour() {
     // Queda en ind_vb_seguimiento (Supabase). La lámina 2 por defecto suma todo desde el inicio hasta la fecha de los datos.
     const VbRmd = (() => {
         const CLAVE = 'ind_vb_seguimiento';
-        const ETAPAS = ['Acondicionado', 'Inspección', 'Fabricación', 'Envase'];
-        const ABREV = { 'Acondicionado': 'Acond.', 'Inspección': 'Insp.', 'Fabricación': 'Fab.', 'Envase': 'Envase' };
+        const ETAPAS = ['Acondicionado', 'Inspección', 'Fabricación', 'Recubrimiento', 'Envase'];
+        const ABREV = { 'Acondicionado': 'Acond.', 'Inspección': 'Insp.', 'Fabricación': 'Fab.', 'Recubrimiento': 'Recub.', 'Envase': 'Envase' };
         const LOTES = ['Conforme', 'En proceso'];
         const PLANTA_TXT = { P1: 'Ate', P2: 'Lima' };
         const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'setiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -21069,7 +21069,7 @@ async function maybeAutoStartTour() {
             if (!vs.length) return null;
             const aut = vs.find((f) => /AUTORIZ/i.test(f.estado || '')) || vs[0];
             const e = String(aut.etapa || '').toUpperCase();
-            const etapa = /ACOND/.test(e) ? 'Acondicionado' : /INSP/.test(e) ? 'Inspección' : /ENVAS/.test(e) ? 'Envase' : /FABRIC/.test(e) ? 'Fabricación' : '';
+            const etapa = /ACOND/.test(e) ? 'Acondicionado' : /INSP/.test(e) ? 'Inspección' : /ENVAS/.test(e) ? 'Envase' : /FABRIC/.test(e) ? 'Fabricación' : /RECUB/.test(e) ? 'Recubrimiento' : '';
             const m = String(aut.fechaAutorizacion || '').match(/^(\d{2})\/(\d{2})\/(\d{4})/) || String(aut.fechaAutorizacion || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
             const mes = !m ? '' : m[3].length === 4 ? `${m[3]}-${m[2]}` : `${m[1]}-${m[2]}`;
             return { producto: aut.descripcion || '', planta: aut.planta || '', etapa, mes };
@@ -21238,7 +21238,7 @@ async function maybeAutoStartTour() {
         //  - última aún sin autorizar (Ingresado, en revisión…) → por actualizar en el mes.
         // Al recibir un mes se reemplazan las filas que vinieron del portal para ese mes y las del PPT inicial de ese mes; el status de lote
         // anotado se conserva (por RMD, o por producto + planta + etapa para las filas del PPT inicial).
-        const ETAPA_SAP = (e) => { const t = String(e || '').toUpperCase(); return /ACOND/.test(t) ? 'Acondicionado' : /INSP/.test(t) ? 'Inspección' : /ENVAS/.test(t) ? 'Envase' : /FABRIC/.test(t) ? 'Fabricación' : capital(String(e || '').toLowerCase()); };
+        const ETAPA_SAP = (e) => { const t = String(e || '').toUpperCase(); return /ACOND/.test(t) ? 'Acondicionado' : /INSP/.test(t) ? 'Inspección' : /ENVAS/.test(t) ? 'Envase' : /FABRIC/.test(t) ? 'Fabricación' : /RECUB/.test(t) ? 'Recubrimiento' : capital(String(e || '').toLowerCase()); };
         const PLANTA_SAP = { ATE: 'P1', LIMA: 'P2' };
         // Producto «parecido» = primera palabra + primer número (GASEOVET CB 500mg ≈ Gaseovet CB 500mg; no ≈ GASEOVET 80mg TAB).
         const llaveProd = (r) => { const t = String(r.descripcionSap || r.producto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase(); return `${(t.match(/[A-Z]+/) || [''])[0]}|${(t.match(/\d+/) || [''])[0]}|${r.planta}|${r.etapa}`; };
