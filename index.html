@@ -2257,8 +2257,8 @@
         <!-- Programa acumulado: lo que llegó a Producción y lo que se autorizó (lo pinta StatusRmd) -->
         <div id="prodAcumulado" class="card sts-card section-spacing" style="display:none"></div>
 
-        <!-- KPIs Producción -->
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 section-spacing">
+        <!-- KPIs Producción (datos del Programa cargado: nivel secundario, fila compacta) -->
+        <div class="kpi-programa grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 section-spacing">
             <div class="card p-4 opacity-0 text-center">
                 <p class="text-xs text-slate-400 uppercase font-bold tracking-wider">Productos Únicos</p>
                 <p id="kpi-productos" class="text-2xl font-bold mt-1.5" style="color: var(--app-text);">0</p>
@@ -4931,6 +4931,7 @@ let gooeyActiveIndex = 0; // arranca en "produccion" (pestaña activa por defect
                     if (chartPie3D) chartPie3D.resize();
                     if (chartTrendProd) chartTrendProd.resize();
                 } else if (tab === 'forecast') {
+                    forecastAlEntrar();
                     if (chartForecastMonthly) chartForecastMonthly.resize();
                 } else if (tab === 'acuerdos') {
                     Acuerdos.alEntrar();
@@ -4951,51 +4952,32 @@ let gooeyActiveIndex = 0; // arranca en "produccion" (pestaña activa por defect
                 return;
             }
 
+            // Cambio de pestaña corto (~0,3 s): fundido sin desenfoque. El blur(6px) de antes se recalculaba sobre toda la
+            // pestaña (tablas de cientos de filas) en cada cuadro y era lo que hacía sentir lento el cambio.
             document.body.classList.add('is-tab-switching');
-            const dist = 26 * direction;
-
-            tabSwitchTimeline = gsap.timeline({
-                defaults: { ease: 'power3.inOut' },
-                onComplete: () => document.body.classList.remove('is-tab-switching')
-            });
-
-            tabSwitchTimeline.to(outgoing, {
-                x: -dist, opacity: 0, filter: 'blur(6px)', duration: 0.28, ease: 'power2.in'
-            });
-
+            tabSwitchTimeline = gsap.timeline({ onComplete: () => document.body.classList.remove('is-tab-switching') });
+            tabSwitchTimeline.to(outgoing, { opacity: 0, duration: 0.1, ease: 'power1.in' });
             tabSwitchTimeline.call(() => {
-                gsap.to(glowOrb, { duration: 0.5, ease: 'sine.inOut', onStart: () => { glowOrb.style.background = targetGlow; } });
+                glowOrb.style.background = targetGlow;
                 outgoing.classList.remove('active');
+                gsap.set(outgoing, { clearProps: 'opacity' });
                 incoming.classList.add('active');
-                gsap.set(incoming, { x: dist, opacity: 0, filter: 'blur(6px)' });
+                gsap.set(incoming, { opacity: 0, y: 6 * direction });
                 resizeCharts();
-                // Las tarjetas se dejan invisibles ANTES de que el contenedor
-                // vuelva a mostrarse, para que su propia animación de entrada
-                // (animateCurrentTabCards) arranque junto con el fade del
-                // contenedor y no después. Antes se esperaba a que el
-                // contenedor terminara de aparecer (opacity 1) para recién
-                // ahí poner las tarjetas en opacity 0 y animarlas de nuevo:
-                // eso producía el "doble parpadeo" (todo aparece, luego cada
-                // tarjeta desaparece y vuelve a aparecer).
-                const cards = incoming.querySelectorAll('.card, #areaFiltersContainer, .info-badge, .summary-card');
-                gsap.set(cards, { y: 14, opacity: 0 });
+                animateCurrentTabCards();
             });
-
-            tabSwitchTimeline.to(incoming, {
-                x: 0, opacity: 1, filter: 'blur(0px)', duration: 0.42, ease: 'power3.out',
-                clearProps: 'transform,filter,opacity'
-            }, '+=0.01');
-
-            tabSwitchTimeline.call(animateCurrentTabCards, [], '<');
+            tabSwitchTimeline.to(incoming, { opacity: 1, y: 0, duration: 0.2, ease: 'power2.out', clearProps: 'transform,opacity' });
         }
 
         let tabFadeTimeline = null;
         function animateCurrentTabCards() {
             const activeTab = document.getElementById(`tab-${currentTab}`);
             const cards = activeTab.querySelectorAll('.card, #areaFiltersContainer, .info-badge, .summary-card');
-            if (tabFadeTimeline) tabFadeTimeline.kill();
-            gsap.set(cards, { y: 14, opacity: 0 });
-            tabFadeTimeline = gsap.to(cards, { y: 0, opacity: 1, duration: 0.4, ease: "power2.out", stagger: 0.03, overwrite: true, clearProps: "transform" });
+            const nuevas = [...cards].filter((c) => !c.__rmdVista);
+            if (!nuevas.length) return;
+            nuevas.forEach((c) => { c.__rmdVista = true; });
+            gsap.set(nuevas, { y: 8, opacity: 0 });
+            tabFadeTimeline = gsap.to(nuevas, { y: 0, opacity: 1, duration: 0.28, ease: "power2.out", stagger: { amount: 0.12 }, overwrite: true, clearProps: "transform" });
         }
 
         function clearCurrentTabData() {
@@ -5010,7 +4992,8 @@ let gooeyActiveIndex = 0; // arranca en "produccion" (pestaña activa por defect
             if (!el) return;
             const startValue = parseInt(el.textContent.replace(/,/g, '')) || 0;
             const counter = { val: startValue };
-            gsap.to(counter, { val: endValue, duration, ease: "power2.out", onUpdate: () => { el.textContent = Math.floor(counter.val).toLocaleString('en-US'); } });
+            if (startValue === endValue) { el.textContent = Math.floor(endValue).toLocaleString('en-US'); return; }
+            gsap.to(counter, { val: endValue, duration: Math.min(duration, 0.6), ease: "power2.out", onUpdate: () => { el.textContent = Math.floor(counter.val).toLocaleString('en-US'); } });
         }
 
         function formatToIso(dateStr) {
@@ -6555,7 +6538,20 @@ function buildDateColumnMapPlanta1(headerRow, weekLabelRow, hiddenCols) {
         let upcomingForecastSearchTerm = '';
         let upcomingForecastMonthFrom = null;
 
+        // Forecast pinta ~2 000 filas y ~2 600 tarjetas (unos 75 000 nodos). Mientras su pestaña no esté a la vista se
+        // posterga ese dibujo y se hace al entrar (forecastAlEntrar): la carga inicial y el resto de pestañas no lo pagan.
+        const forecastPendiente = {};
+        function diferirForecast(k, args) {
+            if (typeof currentTab === 'undefined' || currentTab === 'forecast') return false;
+            forecastPendiente[k] = args; return true;
+        }
+        function forecastAlEntrar() {
+            const p = { ...forecastPendiente }; Object.keys(forecastPendiente).forEach((k) => delete forecastPendiente[k]);
+            if (p.tabla) renderTablaPendientesForecast(...p.tabla);
+            if (p.proximos) renderUpcomingForecast();
+        }
         function renderUpcomingForecast() {
+            if (diferirForecast('proximos', [])) return;
             const l = document.getElementById('upcomingListForecast'); if (!l) return;
             l.innerHTML = '';
             const badge = document.getElementById('upcomingForecastCountBadge');
@@ -11192,6 +11188,7 @@ function updateForecastActiveFiltersBadge() {
 
         function renderTablaPendientesForecast(filas) {
             window.__ultimasFilasValidacionForecast = filas;
+            if (diferirForecast('tabla', [filas])) return;
             actualizarContadoresPendientes(filas, ['pillCountForecastTodos', 'pillCountForecastPendientes', 'pillCountForecastAutorizados']);
             const visibles = filasVisiblesEtapa(filas, validacionForecastFiltroEstado, validacionForecastBusqueda, filtrosEtapaForecast, 'forecast');
             llenarOpcionesFiltro('filtroPlantaForecast', filas.filter(f => f.estado !== 'opsap').flatMap(f => plantasDeFilaAut(f, 'forecast')), 'Planta');
@@ -11817,6 +11814,7 @@ if (activeLi && container && pillEl) {
         if (chartPie3D) chartPie3D.resize();
         if (chartTrendProd) chartTrendProd.resize();
     } else if (tab === 'forecast') {
+        forecastAlEntrar();
         if (chartForecastMonthly) chartForecastMonthly.resize();
     } else if (tab === 'acuerdos') {
         Acuerdos.alEntrar();
@@ -12025,8 +12023,8 @@ async function maybeAutoStartTour() {
             document.getElementById('prodDropLabel').innerHTML = `Programa de<br>Producción (${currentPlanta === 'planta1' ? 'Planta ATE' : 'Planta LIMA'})`;
             if (currentPlanta !== 'consolidado') actualizarUltimaCargaProdUI();
 
-            gsap.fromTo('.gsap-header', { y: -20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.8, ease: "power3.out" });
-            gsap.fromTo('#tab-nav-row', { y: 15, opacity: 0 }, { y: 0, opacity: 1, duration: 0.6, delay: 0.2, ease: "power2.out" });
+            gsap.fromTo('.gsap-header', { y: -8, opacity: 0 }, { y: 0, opacity: 1, duration: 0.35, ease: "power2.out" });
+            gsap.fromTo('#tab-nav-row', { y: 6, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, delay: 0.05, ease: "power2.out" });
             animateCurrentTabCards();
 
             // Antes este handler se ejecutaba en CADA evento 'resize' (docenas
@@ -19373,14 +19371,19 @@ async function maybeAutoStartTour() {
             const conEst = pend.filter((it) => estadoDe(it).confirmado).length;
             const venc = pend.filter((it) => vencido(notaDe(it))).length;
             const dato = (n, l, accion, cls) => (accion ? `<button type="button" class="bkl-dato ${cls || ''}" data-bkl-dato="${accion}"><b>${n}</b><span>${l}</span></button>` : `<div class="bkl-dato ${cls || ''}"><b>${n}</b><span>${l}</span></div>`);
-            return `<div class="bkl-franja">
-                ${dato(pend.length, `pendientes al ${fmt(modelo.corte).slice(0, 5)}`, 'todos', 'hoy')}
-                ${dato(pl('P1'), 'ATE', 'P1')}${dato(pl('P2'), 'LIMA', 'P2')}
-                ${dato(pend.length - nue, 'del backlog', 'arrastre', 'bk')}${dato(nue, 'solicitudes del mes', 'nuevos', 'nuevo')}
-                ${dato(prog, 'en el Programa de producción', 'prog', 'prog')}
-                ${(() => { const env = pend.filter((it) => prodEstInfo(prodEstDe(it)).cls === 'env').length; return env ? dato(env, 'esperan al jefe o gerente de Producción', 'prodEnv') : ''; })()}
-                ${dato(pend.filter((it) => (it.cc || []).some(CcBacklog.esCc)).length, 'esperan un CC o NC con código', 'cc', 'cc')}
-                ${dato(pend.length - conEst, 'sin estatus elegido', 'sinNota')}${venc ? dato(venc, 'compromisos vencidos', 'vencidos', 'venc') : ''}
+            const env = pend.filter((it) => prodEstInfo(prodEstDe(it)).cls === 'env').length;
+            const conCc = pend.filter((it) => (it.cc || []).some(CcBacklog.esCc)).length;
+            // Jerarquía: el total manda; debajo, de dónde vienen y dónde están; lo vencido aparte como alerta.
+            return `<div class="bkl-franja jv">
+                <div class="bkl-grupo principal">
+                    ${dato(pend.length, `pendientes al ${fmt(modelo.corte).slice(0, 5)}`, 'todos', 'hoy')}
+                    <div class="bkl-grupo-sub">${dato(pl('P1'), 'ATE', 'P1')}${dato(pl('P2'), 'LIMA', 'P2')}</div>
+                </div>
+                <div class="bkl-grupo"><span class="bkl-grupo-tit">De dónde vienen</span>
+                    <div class="bkl-grupo-sub">${dato(pend.length - nue, 'del backlog', 'arrastre', 'bk')}${dato(nue, 'solicitudes del mes', 'nuevos', 'nuevo')}</div></div>
+                <div class="bkl-grupo"><span class="bkl-grupo-tit">Dónde están</span>
+                    <div class="bkl-grupo-sub">${dato(prog, 'en el Programa', 'prog', 'prog')}${env ? dato(env, 'esperan al jefe o gerente', 'prodEnv') : ''}${dato(conCc, 'esperan un CC o NC', 'cc', 'cc')}${dato(pend.length - conEst, 'sin estatus', 'sinNota')}</div></div>
+                ${venc ? `<div class="bkl-grupo alerta">${dato(venc, 'compromisos vencidos', 'vencidos', 'venc')}</div>` : ''}
             </div>`;
         }
         // Buscar un código que no sale en la lista (11/12/2026): dice qué tiene SAP de ese RMD o solicitud y por qué no es pendiente,
@@ -21362,6 +21365,90 @@ async function maybeAutoStartTour() {
         .ir-aut-btn .n { font-size:12px; font-weight:600; opacity:.9; }
         .ir-aut-btn.arriba { background:var(--field-bg, #1e293b); color:var(--field-text, #e2e8f0); border-color:var(--field-border, #334155); }
         @media print { .ir-aut-btn { display:none !important; } }
+    </style>
+    <style id="jerarquia-visual">
+        /* ===== Jerarquía visual (30/12/2026) =====
+           Tres niveles en toda la página:
+             1) el número que responde «¿cómo vamos?» en cada bloque: grande, en el color del texto (o el de su estado si es la meta);
+             2) los números de apoyo: medianos y neutros; el color de su etapa o responsable va en una franja fina, no en la cifra;
+             3) contexto (fechas, cargas, «de N»): pequeño y apagado.
+           Los ceros se apagan para que la vista vaya a lo que tiene trabajo. Solo estilos: la lógica y los clics no cambian. */
+        :root { --jv-n1: clamp(30px, 2.6vw, 38px); --jv-n2: 22px; --jv-n3: 15px; --jv-mute: var(--slate-500); }
+
+        /* ---------- Producción: fila de RMD pendientes ---------- */
+        .val-kpi-num { color: var(--app-text) !important; font-weight: 650; letter-spacing: -0.02em; }
+        .val-kpi--ok .val-kpi-num, .val-kpi--pend .val-kpi-num { color: var(--app-text) !important; }
+        .val-kpi::after { height: 3px; }
+        #kpi-val-rmd, #carKpiRmd { font-size: var(--jv-n1) !important; line-height: 1.1; letter-spacing: -0.03em; }
+        .rmd-pendientes-highlight { display: flex; flex-direction: column; justify-content: center; }
+
+        /* ---------- Producción: datos del Programa cargado (nivel 3: una fila compacta, sin colores) ---------- */
+        .kpi-programa > .card { padding: 10px 14px !important; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; text-align: left !important; }
+        .kpi-programa > .card > p:first-child { font-size: 10.5px; letter-spacing: .06em; color: var(--slate-400); margin: 0; }
+        .kpi-programa > .card > p:last-child { margin: 0 !important; font-size: 17px !important; line-height: 1.2 !important; font-weight: 650 !important; font-variant-numeric: tabular-nums;
+            color: var(--app-text) !important; background: none !important; -webkit-text-fill-color: currentColor; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        /* ---------- Indicadores: flujo de etapas ---------- */
+        :is(#tab-status, #prodAcumulado) .flx .sts-caja { color: var(--app-text); font-size: var(--jv-n2); font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
+            background: var(--surface-1); border-color: var(--card-border); box-shadow: none; height: 58px; border-radius: 10px; }
+        :is(#tab-status, #prodAcumulado) .flx .sts-caja::after { display: none; }
+        :is(#tab-status, #prodAcumulado) .flx .sts-caja::before { height: 2px; background: rgb(var(--c)); opacity: .85; }
+        :is(#tab-status, #prodAcumulado) .flx .sts-rama .sts-caja { height: 50px; font-size: 20px; }
+        /* la meta del flujo: Autorizado, más grande y en verde */
+        :is(#tab-status, #prodAcumulado) .flx .sts-caja.ok { color: rgb(var(--ok-rgb)); font-size: var(--jv-n1); height: 70px; border-color: rgba(var(--ok-rgb) / .35); background: rgba(var(--ok-rgb) / .06); }
+        /* ceros: sin caja, en gris, para que no compitan */
+        :is(#tab-status, #prodAcumulado) .flx .sts-caja.cero { color: var(--jv-mute); font-weight: 500; font-size: 18px; background: transparent; border-style: dashed; border-color: var(--card-border); }
+        :is(#tab-status, #prodAcumulado) .flx .sts-caja.cero::before { display: none; }
+        :is(#tab-status, #prodAcumulado) .flx button.sts-caja:hover { transform: none; border-color: rgba(var(--c) / .6); background: rgba(var(--c) / .07); box-shadow: none; }
+        :is(#tab-status, #prodAcumulado) .flx .sts-etapa-nombre { color: var(--slate-400); font-weight: 600; }
+        /* el recorrido de luz se muestra dos vueltas al aparecer y se detiene (antes no paraba) */
+        :is(#tab-status, #prodAcumulado) .flx .sts-caja.flx-paso, :is(#tab-status, #prodAcumulado) .flx .sts-etapa.flx-paso-lbl .flx-n,
+        :is(#tab-status, #prodAcumulado) .flx-svg .flx-tramo { animation-iteration-count: 2; }
+        .sts-aut-cuenta .bk, .sts-aut-cuenta .nue { color: var(--slate-400); font-weight: 500; }
+        .sts-aut-cuenta .bk :is(b, a, button, span), .sts-aut-cuenta .nue :is(b, a, button, span) { color: var(--app-text); font-weight: 650; }
+
+        /* Totales de la planta (Programa / Backlog): neutros, con un punto del color que los distingue */
+        :is(#tab-status, #prodAcumulado) .sts-total.prog, :is(#tab-status, #prodAcumulado) .sts-total.bk { color: var(--app-text); background: var(--surface-1-faint); border: 1px solid var(--card-border); font-weight: 600; }
+        :is(#tab-status, #prodAcumulado) .sts-total.prog::before, :is(#tab-status, #prodAcumulado) .sts-total.bk::before { content: ''; width: 7px; height: 7px; border-radius: 50%; align-self: center; }
+        :is(#tab-status, #prodAcumulado) .sts-total.prog::before { background: rgb(var(--copper-rgb)); }
+        :is(#tab-status, #prodAcumulado) .sts-total.bk::before { background: rgb(var(--info-rgb)); }
+
+        /* Avance del mes (lado derecho): es el titular de cada planta */
+        :is(#tab-status, #prodAcumulado) .sts-avance-mini { border-width: 1px; border-color: var(--card-border) !important; border-top: 3px solid; padding: 10px 8px; gap: 2px; }
+        :is(#tab-status, #prodAcumulado) .sts-avance-mini.prog { border-top-color: rgb(var(--copper-rgb)) !important; }
+        :is(#tab-status, #prodAcumulado) .sts-avance-mini.bk { border-top-color: rgb(var(--info-rgb)) !important; }
+        :is(#tab-status, #prodAcumulado) .sts-avance-mini b { font-size: 24px; color: var(--app-text) !important; font-weight: 700; letter-spacing: -0.02em; }
+        :is(#tab-status, #prodAcumulado) .sts-avance-mini small { color: var(--slate-400); font-weight: 600; }
+        :is(#tab-status, #prodAcumulado) .sts-avance-txt b { font-size: 18px; letter-spacing: -0.01em; }
+
+        /* Resumen del mes (tarjetas al pie): cifras neutras, el color en una franja superior */
+        :is(#tab-status, #prodAcumulado) .sts-res { position: relative; overflow: hidden; }
+        :is(#tab-status, #prodAcumulado) .sts-res b { color: var(--app-text) !important; font-weight: 700; letter-spacing: -0.02em; }
+        :is(#tab-status, #prodAcumulado) .sts-res:is(.plum, .ok, .copper)::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 3px; }
+        :is(#tab-status, #prodAcumulado) .sts-res.plum::before { background: rgb(var(--plum-rgb)); }
+        :is(#tab-status, #prodAcumulado) .sts-res.ok::before { background: rgb(var(--ok-rgb)); }
+        :is(#tab-status, #prodAcumulado) .sts-res.copper::before { background: rgb(var(--copper-rgb)); }
+
+        /* ---------- BACKLOG: franja agrupada ---------- */
+        #tab-backlog .bkl-franja.jv { display: grid; grid-template-columns: auto auto 1fr auto; gap: 10px; align-items: stretch; }
+        #tab-backlog .bkl-grupo { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--card-border); border-radius: 12px; background: var(--surface-1-faint); min-width: 0; }
+        #tab-backlog .bkl-grupo-tit { font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--slate-400); }
+        #tab-backlog .bkl-grupo-sub { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+        #tab-backlog .bkl-franja.jv .bkl-dato { padding: 2px 4px; border: 0; background: none; border-radius: 6px; }
+        #tab-backlog .bkl-franja.jv button.bkl-dato:hover { background: rgba(var(--accent-rgb) / .08); }
+        #tab-backlog .bkl-franja.jv .bkl-dato b { font-size: 17px; color: var(--app-text) !important; }
+        #tab-backlog .bkl-franja.jv .bkl-dato span { color: var(--slate-400); }
+        #tab-backlog .bkl-franja.jv .bkl-dato.bk b::before, #tab-backlog .bkl-franja.jv .bkl-dato.nuevo b::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 3px; }
+        #tab-backlog .bkl-franja.jv .bkl-dato.bk b::before { background: rgb(var(--plum-rgb)); }
+        #tab-backlog .bkl-franja.jv .bkl-dato.nuevo b::before { background: rgb(var(--copper-rgb)); }
+        #tab-backlog .bkl-grupo.principal { flex-direction: row; align-items: center; gap: 16px; border-color: rgba(var(--accent-rgb) / .45); background: rgba(var(--accent-rgb) / .07); }
+        #tab-backlog .bkl-grupo.principal > .bkl-dato.hoy { flex-direction: column; align-items: flex-start; gap: 0; padding: 0 4px; }
+        #tab-backlog .bkl-grupo.principal > .bkl-dato.hoy b { font-size: var(--jv-n1); line-height: 1.05; letter-spacing: -0.03em; color: var(--accent-strong) !important; }
+        #tab-backlog .bkl-grupo.principal .bkl-grupo-sub { flex-direction: column; gap: 2px; padding-left: 14px; border-left: 1px solid var(--card-border); }
+        #tab-backlog .bkl-grupo.alerta { justify-content: center; border-color: rgba(var(--danger-rgb) / .45); background: rgba(var(--danger-rgb) / .07); }
+        #tab-backlog .bkl-grupo.alerta .bkl-dato b { color: rgb(var(--danger-rgb)) !important; font-size: 20px; }
+        @media (max-width: 900px) { #tab-backlog .bkl-franja.jv { grid-template-columns: 1fr 1fr; } #tab-backlog .bkl-grupo.principal { grid-column: 1 / -1; } }
+        @media (max-width: 520px) { #tab-backlog .bkl-franja.jv { grid-template-columns: 1fr; } }
     </style>
     <script>
     // Cabeceras fijas del BACKLOG (12/12/2026): decide por tabla si cabe a lo ancho (.cabe: encabezado pegado a la ventana)
