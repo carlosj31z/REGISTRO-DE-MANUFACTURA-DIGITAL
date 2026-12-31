@@ -7,7 +7,7 @@
 import zlib from 'node:zlib';
 import { sb } from './supabase.js';
 import { plano, palabras, raiz, distancia } from './texto.js';
-import { ccDeObservacion } from './observaciones.js';
+import { motivoSuspension, ccDeObservacion } from './observaciones.js';
 
 const CLAVES = {
   preciso: 'val_rmd_preciso',
@@ -21,6 +21,23 @@ const PLANTAS = { P1: 'ATE', P2: 'LIMA', ATE: 'ATE', LIMA: 'LIMA' };
 export const ETAPAS = ['FABRICACION', 'ENVASE', 'RECUBRIMIENTO', 'INSPECCION', 'ACONDICIONADO'];
 const NO_CUENTAN = new Set(['CANCELADO', 'SOLICITUD RECHAZADA']);
 const VISIBLES = new Set(['AUTORIZADO', 'INGRESADO', 'SUSPENDIDO']);
+
+// Formas y envases: como se escriben al pedir («jarabe», «tabletas») y como están en SAP («JBE», «TAB»).
+const ABREVIADAS = {
+  tab: 'tabs tableta tabletas comprimido comprimidos', cap: 'caps capsula capsulas', sus: 'susp suspension', sol: 'solucion soluciones', iny: 'inyectable inyectables inyeccion',
+  jbe: 'jarabe jarabes', crm: 'crema cremas', ung: 'unguento unguentos', ovu: 'ovulo ovulos', oft: 'oftalmico oftalmica oftalmicos oftalmicas', gts: 'gota gotas', pvo: 'polvo polvos',
+  gra: 'granulado granulos', enj: 'enjuague', loc: 'locion lociones', emu: 'emulsion', sha: 'shampoo champu', spr: 'spray aerosol', sup: 'supositorio supositorios', liq: 'liquido liquida',
+  fco: 'frasco frascos', cja: 'caja cajas', amp: 'ampolla ampollas', via: 'vial viales', bol: 'bolsa bolsas', sac: 'sachet sachets sob sobre sobres', tub: 'tubo tubos', pot: 'pote potes',
+  bli: 'blister blisters', jer: 'jeringa jeringas', gtr: 'gotero goteros', nuc: 'nucleo nucleos', ped: 'pediatrico pediatrica', gen: 'generico generica',
+};
+const ABREVIA = new Map(Object.entries(ABREVIADAS).flatMap(([c, l]) => l.split(' ').map((w) => [w, c])));
+const termino = (w) => ABREVIA.get(w) || (Object.hasOwn(ABREVIADAS, w) ? w : raiz(w));
+/** Las cifras aparte de su unidad o su envase: «500mg» → «500 mg», «CJAx100» → «cja x 100». */
+const separarCifras = (t) => plano(t).replace(/([a-zñ])x(?=\d)/g, '$1 x ').replace(/(\d)(?=[a-zñ])/g, '$1 ').replace(/([a-zñ])(?=\d)/g, '$1 ');
+/** Las palabras de un nombre. «SUS» es suspensión, salvo en «sus presentaciones». */
+const palabrasDe = (t) => palabras(separarCifras(t).replace(/\bsus\b(?! (?:presentacion|etapa|rmd|version|plantilla|orden|lote|material|paso|cod))/g, 'suspension'));
+/** Los términos con que se busca un nombre. SOF es solución oftálmica. */
+const terminosDe = (t) => { const s = new Set(palabrasDe(t).map(termino)); if (s.has('sof')) { s.add('sol'); s.add('oft'); } return s; };
 
 const sinTildes = (t) => String(t || '').trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const digitos = (t) => String(t || '').replace(/\D/g, '');
@@ -194,7 +211,7 @@ export function construirIndice(valores, fechas = {}) {
   for (const linaje of porLinaje.keys()) {
     const r = resumenFamilia(ix, linaje);
     if (!r || !r.visible || !r.rmd || !r.desc) continue;
-    ix.buscador.push({ linaje, desc: r.desc, etapa: r.etapa, terminos: new Set(palabras(r.desc).map(raiz)), plano: plano(r.desc), inicios: enPalabras(r.desc) });
+    ix.buscador.push({ linaje, desc: r.desc, etapa: r.etapa, terminos: terminosDe(r.desc), plano: plano(r.desc), inicios: enPalabras(r.desc) });
   }
   return ix;
 }
@@ -272,7 +289,10 @@ export function resumenFamilia(ix, linaje) {
   // Los controles de cambio se leen de las Observaciones solo cuando se piden (la ficha, la búsqueda por CC).
   const memo = {};
   const perezoso = (k, v) => ({ enumerable: true, get: () => (k in memo ? memo[k] : (memo[k] = ccDeVersion(ix, v)) ) });
-  Object.defineProperties(r, { ccVigente: perezoso('v', vigente || suspendida), ccEnCurso: perezoso('c', ingresada) });
+  Object.defineProperties(r, {
+    ccVigente: perezoso('v', vigente || suspendida), ccEnCurso: perezoso('c', ingresada),
+    motivoSusp: { enumerable: true, get: () => ('m' in memo ? memo.m : (memo.m = suspendida ? motivoSuspension((delDetalle(ix, suspendida) || {}).observacion) : '')) },
+  });
   r.chip = chipDe(r);
   if (ix._res) ix._res.set(linaje, r);
   return r;
@@ -355,21 +375,23 @@ export function descripcionMaterial(ix, material) {
 }
 
 /** «PARACETAMOL 500 MG/5 ML» → « paracetamol 500 mg 5 ml», para comparar por el inicio de cada palabra. */
-const enPalabras = (t) => ` ${plano(t).replace(/[^a-z0-9ñ.%]+/g, ' ').trim()}`;
+const enPalabras = (t) => ` ${separarCifras(t).replace(/[^a-z0-9ñ.%]+/g, ' ').trim()}`;
 
 /** Masters cuyas palabras empiezan como lo escrito («para 500», mientras se escribe): primero los que empiezan por ahí. */
 function buscarInicios(ix, texto) {
   const q = enPalabras(texto).split(' ').filter(Boolean);
   if (!q.length || !q.some((w) => w.length >= 2)) return [];
-  return ix.buscador.filter((e) => q.every((w) => e.inicios.includes(` ${w}`)))
+  // «jar» mientras se escribe «jarabe»: también vale su abreviatura («JBE»).
+  const formas = q.map((w) => [w, ...new Set(w.length >= 3 ? [...ABREVIA].filter(([k]) => k.startsWith(w)).map(([, c]) => c) : [])]);
+  return ix.buscador.filter((e) => formas.every((f) => f.some((w) => e.inicios.includes(` ${w}`))))
     .map((e) => ({ linaje: e.linaje, primero: e.inicios.startsWith(` ${q[0]}`) })).sort((a, b) => Number(b.primero) - Number(a.primero));
 }
 
 /** Busca masters por la descripción del producto («paracetamol 500 tab»): coincidencia de palabras con tolerancia a errores. */
 export function buscarProducto(ix, texto, { etapa, limite = 60 } = {}) {
-  const q = palabras(texto).filter((w) => !/^(rmd|rmds|estado|plantilla|plantillas|pdf|master|del|producto|productos|version|ficha|ver|buscar|todos|todas|presentaciones|presentacion)$/.test(w));
+  const q = palabrasDe(texto).filter((w) => !/^(x|rmd|rmds|estado|plantilla|plantillas|pdf|master|del|producto|productos|version|ficha|ver|buscar|todos|todas|presentaciones|presentacion)$/.test(w));
   if (!q.length) return [];
-  const terminos = q.map(raiz);
+  const terminos = q.map(termino);
   const salida = [];
   for (const e of ix.buscador) {
     if (etapa && e.etapa !== etapaNormal(etapa)) continue;
@@ -377,7 +399,7 @@ export function buscarProducto(ix, texto, { etapa, limite = 60 } = {}) {
     for (const [i, t] of terminos.entries()) {
       if (e.terminos.has(t)) { puntos += /^\d/.test(t) ? 3 : 2; continue; }
       if (t.length >= 4 && [...e.terminos].some((x) => x.length >= 4 && distancia(x, t, 1) <= 1)) { puntos += 1.5; continue; }
-      if (q[i].length >= 3 && e.plano.includes(q[i])) { puntos += 1; continue; }
+      if (q[i].length >= 3 && !/^\d/.test(q[i]) && e.plano.includes(q[i])) { puntos += 1; continue; }
       todos = false;
     }
     if (puntos > 0) salida.push({ linaje: e.linaje, desc: e.desc, etapa: e.etapa, puntos: puntos + (todos ? 3 : 0), todos, fuerte: todos && puntos >= 1.5 * terminos.length });
@@ -392,6 +414,39 @@ export function buscarProducto(ix, texto, { etapa, limite = 60 } = {}) {
  * Todo lo que hay en el portal de un producto (por su nombre): sus RMD Autorizados, Ingresados y Suspendidos agrupados por
  * etapa, con cuántos están vigentes, en actualización o suspendidos.
  */
+// Palabras que están en nombres de productos pero en un mensaje suelen ser otra cosa.
+const COMUNES_EN_NOMBRES = new Set(['agua', 'linea', 'caja', 'cajas', 'sala', 'dias', 'sobre', 'sobres', 'bolsa', 'tubo', 'frasco', 'frascos', 'etiqueta', 'inspeccion', 'fracciones', 'original', 'nueva', 'nuevo', 'formula', 'para', 'polvo', 'solucion', 'muestra', 'medica', 'liquido']);
+const RE_UNIDO = /^(?:\d+|x|de|con|en|la|y|mg|mcg|g|gr|kg|ml|l|ui|cc|%)$/;
+/**
+ * El nombre de un producto dentro de un mensaje («que el 4.4.20 dependa del 4.4.15 en ambroxol jarabe» → «ambroxol jarabe»): el tramo de
+ * palabras que están en los nombres del catálogo y que empieza por una poco común. '' si no hay ninguno.
+ */
+export function nombreEnTexto(ix, texto, fuera = null) {
+  if (!ix._voc) {
+    ix._voc = new Map();
+    for (const e of ix.buscador) for (const w of e.terminos) ix._voc.set(w, (ix._voc.get(w) || 0) + 1);
+  }
+  const limpio = plano(texto).replace(/(?<![\w.])\d+(?:\.\d+){2,}(?![\w.])/g, ' | ').replace(/\b(?:a|con|de)?\s*\d\s+decimal\w*/g, ' | ').replace(/[\n;:]+/g, ' | ');
+  const ws = separarCifras(limpio).split(/[^a-z0-9ñ%|]+/).filter(Boolean);
+  const veces = (w) => ix._voc.get(termino(w)) || 0, raro = Math.max(12, ix.buscador.length * 0.05);
+  const deFuera = (w) => Boolean(fuera && fuera(w));
+  let mejor = null;
+  for (let i = 0; i < ws.length; i++) {
+    const w = ws[i];
+    if (w.length < 4 || /\d/.test(w) || COMUNES_EN_NOMBRES.has(w) || ABREVIA.has(w) || deFuera(w)) continue;
+    const n = veces(w);
+    if (!n || n > raro) continue;
+    let a = i, b = i;
+    while (a > 0 && ws[a - 1].length >= 3 && !/^\d/.test(ws[a - 1]) && !deFuera(ws[a - 1]) && veces(ws[a - 1])) a -= 1;
+    while (b + 1 < ws.length && ws[b + 1] !== '|' && !deFuera(ws[b + 1]) && (veces(ws[b + 1]) || RE_UNIDO.test(ws[b + 1]))) b += 1;
+    while (b > i && RE_UNIDO.test(ws[b]) && !/^\d+$/.test(ws[b]) && !veces(ws[b])) b -= 1;
+    const tramo = ws.slice(a, b + 1), puntos = tramo.reduce((s, y) => s + (veces(y) ? Math.log(1 + ix.buscador.length / veces(y)) : 0), 0);
+    if (!mejor || puntos > mejor.puntos) mejor = { puntos, tramo };
+    i = b;
+  }
+  return mejor ? mejor.tramo.filter((w) => !/^(de|la|en|y)$/.test(w)).join(' ') : '';
+}
+
 export function explorar(ix, texto, { etapas = [], limite = 40 } = {}) {
   const hits = buscarProducto(ix, texto, { limite: 400 });
   const exacto = Boolean(hits.length && hits[0].todos); // todas las palabras están en el nombre
@@ -675,7 +730,7 @@ export function ficha(ix, linaje) {
     const d = delDetalle(ix, v) || {}, cc = d.observacion ? ccDeObservacion(d.observacion) : { aplicados: [], pendientes: [] };
     const aut = d.fechaAutorizacion && v.estadoN !== 'INGRESADO' ? `autorizada el ${fmtFecha(d.fechaAutorizacion)}` : '';
     return {
-      version: v.version, estado: NOMBRE_ESTADO[v.estadoN], fecha: aut || (v.fechaRegistro ? `ingresada el ${fmtFecha(v.fechaRegistro)}` : ''), fase: faseDe(d.observacion), aplicados: cc.aplicados, pendientes: cc.pendientes,
+      version: v.version, estado: NOMBRE_ESTADO[v.estadoN], motivo: v.estadoN === 'SUSPENDIDO' ? motivoSuspension(d.observacion) : '', fecha: aut || (v.fechaRegistro ? `ingresada el ${fmtFecha(v.fechaRegistro)}` : ''), fase: faseDe(d.observacion), aplicados: cc.aplicados, pendientes: cc.pendientes,
     };
   });
   const de = (v) => (v ? versiones.find((x) => x.version === v.version) || null : null);
@@ -834,7 +889,7 @@ export function textoEstado(r) {
   } else {
     if (r.vigente) filas.push(['Vigente', `v${r.vigente.version}${r.fechaAutorizacion ? `, autorizada el ${fmtFecha(r.fechaAutorizacion)}` : ''}`]);
     else if (r.ingresada) filas.push(['Vigente', 'aún no tiene una versión Autorizada']);
-    else filas.push(['Vigente', `no tiene; la v${r.suspendida.version} está Suspendida`]);
+    else filas.push(['Vigente', `no tiene; la v${r.suspendida.version} está Suspendida${r.motivoSusp ? ` ${r.motivoSusp}`.replace(/^ producto/, ': producto') : ''}`]);
     if (r.ingresada) {
       const fl = textoFlujo(r);
       filas.push(['En curso', `v${r.ingresada.version} Ingresada${r.fechaIngreso ? ` el ${fmtFecha(r.fechaIngreso)}` : ''}${fl ? `; ${fl}` : ''}`]);
@@ -862,6 +917,7 @@ const espera = (r) => { const f = r.flujo; return f ? [f.envioJefe && `desde el 
 const DETALLE = {
   vigentes: (r) => (r.fechaAutorizacion ? `v${r.vigente.version} autorizada el ${fmtFecha(r.fechaAutorizacion)}` : ''),
   curso: (r) => (r.fechaIngreso ? `v${r.ingresada.version} ingresada el ${fmtFecha(r.fechaIngreso)}` : ''),
+  suspendidos: (r) => r.motivoSusp,
   aprobacion: espera,
   autorizar: espera,
   flujo: espera,

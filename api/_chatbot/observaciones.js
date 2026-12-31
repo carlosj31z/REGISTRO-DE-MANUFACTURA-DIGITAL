@@ -56,6 +56,29 @@ function lineas(texto) {
   }).map(limpio).filter(Boolean);
 }
 
+// Motivos de suspensión que se escriben en las Observaciones, del más preciso al más general.
+const MOTIVOS = [
+  [/\bNUEVA\s+VERSION\b|\bVERSION\s+(?:NUEVA|ACTUALIZADA|VIGENTE)\b/, 'por una nueva versión'],
+  [/\bMIGRA(?:CION|DO|R)\b/, 'por migración'],
+  [/\bAUDITORIA\b/, 'por una auditoría'],
+  [/\bNO\s+CONFORMIDAD|\bN\.?C\b|\bDESVIACION/, 'por una no conformidad'],
+  [/\bDESCONTINUAD|\bDAR\s+DE\s+BAJA\b|\bINACTIVO\b/, 'producto descontinuado'],
+  [/\bCAMBIO\s+DE\s+(?:MATERIAL|RECETA|LISTA)|\bRECETA\b|\bLISTA\s+DE\s+MATERIALES\b/, 'por un cambio en su receta'],
+  [/\bC\.?C\b|\bCONTROL(?:ES)?\s+DE\s+CAMBIOS?\b/, 'por un control de cambios'],
+];
+
+/** Por qué se suspendió, según sus Observaciones («por el 26-294-CC», «por migración»), o '' si no lo dicen. */
+export function motivoSuspension(texto) {
+  const ls = lineas(texto).map((l) => ({ l, p: plano(l) })).filter(({ p }) => RE_SUSP.test(p) || /\bDESCONTINUAD|\bDAR\s+DE\s+BAJA\b/.test(p));
+  for (const { l, p } of ls) {
+    const ccs = ccsDe(l);
+    if (ccs.length) return `por ${ccs.length > 1 ? 'los' : /-DES$/.test(ccs[0]) ? 'la' : 'el'} ${ccs.length > 1 ? `${ccs.slice(0, -1).join(', ')} y ${ccs.at(-1)}` : ccs[0]}`;
+    const m = MOTIVOS.find(([re]) => re.test(p));
+    if (m) return m[1];
+  }
+  return '';
+}
+
 /** { aplicados, pendientes }: códigos de CC/DES de una versión (el pendiente gana si la misma versión dice las dos cosas). */
 export function ccDeObservacion(texto) {
   const aplicados = new Set(), pendientes = new Set();

@@ -16,14 +16,14 @@ export const numerosDe = (texto) => [...new Set([...String(texto || '').matchAll
 export const esProcesoMenor = (n) => n.split('.').length === 4;
 
 // «Habilitar para Producción» = quitar la casilla Estado CC (lo registra Producción y no Calidad en Operaciones).
-export const RE_CC = /habilit\w* (el |los )?(paso |pasos )?(\d[\d., y]* )?(para|a) produccion|para que (lo |los )?(registre|llene|firme|anote) produccion|(casilla|check|estado) (de )?cc\b|quitar (el |la )?(check|casilla)|lo (registra|llena) calidad|le toca a calidad|solo (deja|puede) calidad|registr\w* produccion/;
+export const RE_CC = /habilit\w*\b(?:(?!\b(?:decimal|predecesor|depend|plantilla))[^;\n]){0,80}?\b(?:para|a) produccion\b|para que (lo |los )?(registre|llene|firme|anote) produccion|(casilla|check|estado) (de )?cc\b|quitar (el |la )?(check|casilla)|lo (registra|llena) calidad|le toca a calidad|solo (deja|puede) calidad|registr\w* produccion/;
 export const RE_SIN_PRED = /sin predecesor|(quitar|retir\w*|elimin\w*|sac\w*) (el |los |de |del |su |sus )?predecesor\w*|\bno (?:debe |deberia |tiene que |tenga que )?depend(?:a|e|an|en|er)\b|sin depende|ningun predecesor/;
 // «que no dependa del 4.4.9 sino del 4.4.5»: el que vale es el segundo.
 const RE_SINO = /\bsino\b(?: que)?(?: \w+){0,3}?\s+(\d{1,2}(?:\.\d{1,3}){2})(?![\d.])/;
 // «quitar el predecesor 4.4.15 del 4.4.20»: el pegado a la palabra es el que se retira.
 const RE_PRED_RETIRADO = /\bpredecesor\w*\s+(\d{1,2}(?:\.\d{1,3}){2})(?![\d.])\s+(?:de(?:l)?|en(?: el)?|al|para)\b/;
 // «desde el 4.4.5», «que dependa del 4.4.5», «considerar como predecesor la culminación del punto 4.4.9»
-const RE_PRED = /(?:desde|despues de(?:l)?|luego de(?:l)?|depend(?:a|e|an|en|er) de(?:l)?|predecesor(?: sea| a| al| el| la| en)?|a partir de(?:l)?|culminacion de(?:l)?|termino de(?:l)?|al (?:terminar|culminar|finalizar)(?: el)?)\s*(?:el |la )?(?:culminacion |termino |fin |final )?(?:de(?:l)? |de la )?(?:punto\s*|paso\s*|item\s*)?(\d{1,2}(?:\.\d{1,3}){2})(?![\d.])/;
+const RE_PRED = /(?:desde|despues de(?:l)?|luego de(?:l)?|depend(?:a|e|an|en|er) de(?:l)?|predecesor(?: en comun| comun)?(?: sea| a| al| el| la| en)?|a partir de(?:l)?|culminacion de(?:l)?|termino de(?:l)?|al (?:terminar|culminar|finalizar)(?: el)?)\s*(?:el |la )?(?:culminacion |termino |fin |final )?(?:de(?:l)? |de la )?(?:punto\s*|paso\s*|item\s*)?(\d{1,2}(?:\.\d{1,3}){2})(?![\d.])/;
 // «el predecesor del 4.4.20 (que sea) el 4.4.15»: el primero es el paso que se cambia, no su predecesor.
 const RE_PRED_DE = /predecesor\w*\s+(?:de(?:l)?|para)\s+(?:el |la |los |las )?(?:pasos?\s*|puntos?\s*|items?\s*)?(\d{1,2}(?:\.\d{1,3}){2,3})(?![\d.])/;
 const RE_ANTES_PRED = /(?:\b(?:a|al|sea|por|es|con|el|como|desde)|[:=])\s*(?:(?:el|paso|punto|item)\s*)*$/;
@@ -35,6 +35,9 @@ const RE_PARALELO = /\b(en |el |los |pasos? )?paralel\w*|\bpredecesor\w* (en )?c
 const RE_TIPO_DATO = /\b(a|como|tipo) (texto|numero|numerico|fecha|hora|lista)\b|\btipo de dato\b|\bcambiar (el )?tipo\b/;
 // Unidad del dato («con unidad de %»): el ejecutor no la cambia; va al analista.
 const RE_UNIDAD = /\bunidad\w*\b[^.\n]{0,20}?(%|porcentaje|\b[a-z]{1,4}\b)|\bcon (el )?(%|porcentaje)|\ben (%|porcentaje)\b/;
+
+// Una falla del portal contada con sus palabras («no aparece el botón», «se quedó cargando»): la ve el analista.
+export const RE_FALLA = /\bno (?:me |nos |le |se )*(?:aparec\w*|sale|salen|carg\w*|abre|abren|muestr\w*|visualiz\w*|veo|vemos|ve|ven|funcion\w*|respond\w*|guard\w*|grab\w*|actualiz\w*|imprim\w*|reconoc\w*)\b|\bse (?:cerro|cierra|quedo|queda|colgo|cuelga|cae|cayo|trabo|traba|congel\w*)\b|\b(?:sale|aparece|da|marca|muestra) (?:un |el |este |me )*(?:error|mensaje|aviso)\b/;
 
 // Parámetros que se miden en el proceso: en un pedido de decimales sin número de paso, lo que se quiere cambiar.
 const RE_PARAMETRO = /\b(peso|espesor|dureza|friabilidad|desintegracion|diametro|longitud|ancho|altura|volumen|densidad|viscosidad|ph|temperatura|humedad|presion|fuerza|torque|velocidad|tiempo|rendimiento|merma|contenido|concentracion|conductividad|turbidez|cantidad)\b(?:\s+(?:de(?:l)?|de la)\s+(?!lote|material|rmd|orden|producto|paso|item|la etapa|etapa|envase|fabricacion|acondicionado|recubrimiento)[a-zñ]+)?/g;
@@ -67,7 +70,8 @@ const REGLAS = [
   ['flujo', 6, /\bflujo\b|\baprobacion\b|\bquien (lo |la )?(tiene|aprueba|revisa|firma|debe aprobar)\b|\ben (manos|bandeja) de\b/],
   ['flujo', 4, /\b(jefe|gerente)\b|\b(devuelt|rechaz)\w*/],
   ['mis', 7, /\bmis (solicitudes|pedidos)\b|\bmi (solicitud|pedido)\b|\bcomo va (mi|el|la)\b|\bseguimiento\b|\bque paso con (mi|el|la)\b/],
-  ['consulta', 3, /\b(error|problema|falla|fallo|no carga|detenid\w*|no funciona|no responde|se cuelga|no abre|parad\w*)\b/],
+  ['consulta', 3, /\b(error|problema|falla|fallo|detenid\w*|parad\w*)\b/],
+  ['consulta', 5, RE_FALLA],
   ['consulta', 3, /\b(analista|hablar con|comunicar(me)? con|una persona|llamar)\b/],
   ['consulta', 3, /\b(tengo|tenemos|quiero|quisiera|necesito)( hacer(le|les)?)?( una| unas| algunas)? (duda|consulta|pregunta)s?\b/],
   ['consulta', 2, /\b(agregar|anadir|crear|falta) (un |el |los )?paso\w*|\bcambiar (el )?texto\b|\brango\b|\bversion nueva\b|\bnueva version\b/],

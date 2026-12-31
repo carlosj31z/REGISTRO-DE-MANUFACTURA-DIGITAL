@@ -1,0 +1,17 @@
+{
+  "name": "Asistente RMD",
+  "short_name": "Asistente RMD",
+  "description": "Consulte los RMD de SAP y pida plantillas, PDF del master y configuraciones a Documentación Técnica.",
+  "lang": "es",
+  "id": "/asistente",
+  "start_url": "/asistente",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f2f2f7",
+  "theme_color": "#f2f2f7",
+  "icons": [
+    { "src": "/chatbot/icono-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/chatbot/icono-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/chatbot/icono-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -38,6 +38,7 @@ if (process.argv.includes('--simulado')) {
   }
 }
 const { default: chatbot } = await import('../../api/chatbot.js');
+const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -51,6 +52,6 @@ http.createServer(async (req, res) => {
   const ruta = url.pathname === '/asistente' ? '/chatbot/whatsapp.html' : url.pathname; // como el rewrite de vercel.json
   const archivo = path.join(raiz, ruta.endsWith('/') ? ruta + 'index.html' : ruta);
   if (!archivo.startsWith(raiz) || !fs.existsSync(archivo)) { res.statusCode = 404; return res.end('No existe'); }
-  res.setHeader('Content-Type', archivo.endsWith('.html') ? 'text/html; charset=utf-8' : 'text/plain');
+  res.setHeader('Content-Type', TIPOS[path.extname(archivo)] || 'text/plain; charset=utf-8');
   fs.createReadStream(archivo).pipe(res);
 }).listen(Number(arg('--puerto', 3000)), () => console.log(`http://localhost:${arg('--puerto', 3000)}/asistente`));

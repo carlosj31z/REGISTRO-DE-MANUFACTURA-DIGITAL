@@ -89,16 +89,16 @@ const PRODUCTOS = [
   ['PARACETAMOL', '120 MG/5 ML JBE', 'LIQUIDOS', 'P2', ['FCO 60 ML', 'FCO 120 ML'], ['X 60 ML', 'X 120 ML']],
   ['IBUPROFENO', '400 MG TAB REC', 'SOLIDOS', 'P2', ['BLISTER X 10'], ['X 100', 'X 30'], 1],
   ['IBUPROFENO', '100 MG/5 ML SUS', 'LIQUIDOS', 'P2', ['FCO 60 ML'], ['X 60 ML']],
-  ['AMOXICILINA', '500 MG CAP', 'BETALACTAMICOS', 'P1', ['BLISTER X 10'], ['X 100', 'X 50']],
+  ['AMOXICILINA', '500mg CAP', 'BETALACTAMICOS', 'P1', ['BLI x 10'], ['CJAx100 - P1', 'CJAx50 - P1']],
   ['AMOXICILINA', '250 MG/5 ML PVO SUS', 'BETALACTAMICOS', 'P1', ['FCO 60 ML', 'FCO 100 ML'], ['X 60 ML', 'X 100 ML']],
-  ['CEFALEXINA', '500 MG CAP', 'CEFALOSPORINICOS', 'P1', ['BLISTER X 10'], ['X 100']],
+  ['CEFALEXINA', '500mg CAP', 'CEFALOSPORINICOS', 'P1', ['BLI x 10'], ['CJAx100 - P1']],
   ['DICLOFENACO', '1 % GEL', 'SEMISOLIDOS', 'P1', ['TUB 30 G', 'TUB 50 G'], ['X 30 G', 'X 50 G']],
   ['CLOTRIMAZOL', '1 % CRM', 'SEMISOLIDOS', 'P1', ['TUB 20 G'], ['X 20 G']],
   ['CLOTRIMAZOL', '500 MG OVU', 'SEMISOLIDOS', 'P1', ['BLISTER X 1'], ['X 1']],
   ['BETAMETASONA', '0.05 % CRM', 'SEMISOLIDOS', 'P1', ['TUB 20 G', 'TUB 40 G'], ['X 20 G', 'X 40 G']],
-  ['DEXAMETASONA', '4 MG/2 ML INY', 'INYECTABLES', 'P2', ['AMP 2 ML'], ['X 100', 'X 10'], 0, 1],
-  ['CLORFENAMINA', '10 MG/ML INY', 'INYECTABLES', 'P2', ['AMP 1 ML'], ['X 100'], 0, 1],
-  ['TOBRAMICINA', '0.3 % SOL OFT', 'SOLUCIONES OFTALMICAS', 'P2', ['FCO 5 ML'], ['X 5 ML'], 0, 1],
+  ['DEXAMETASONA', '4mg/2mL INY', 'INYECTABLES', 'P2', ['AMP2mL'], ['AMP2mL CJAx100', 'AMP2mL CJAx10'], 0, 1],
+  ['CLORFENAMINA', '10mg/mL INY', 'INYECTABLES', 'P2', ['AMP1mL'], ['AMP1mL CJAx100'], 0, 1],
+  ['TOBRAMICINA', '0.3% SOF', 'SOLUCIONES OFTALMICAS', 'P2', ['FCO5mL'], ['FCO5mL CJAx1'], 0, 1],
   ['LORATADINA', '10 MG TAB', 'SOLIDOS', 'P2', ['BLISTER X 10'], ['X 100', 'X 10']],
   ['LORATADINA', '5 MG/5 ML JBE', 'LIQUIDOS', 'P2', ['FCO 60 ML'], ['X 60 ML']],
   ['OMEPRAZOL', '20 MG CAP', 'SOLIDOS', 'P2', ['BLISTER X 10'], ['X 100']],
@@ -108,7 +108,7 @@ const PRODUCTOS = [
   ['AMBROXOL', '30 MG/5 ML JBE', 'LIQUIDOS', 'P2', ['FCO 120 ML'], ['X 120 ML']],
   ['ALUMINIO Y MAGNESIO', 'HIDROXIDO SUS', 'LIQUIDOS', 'P2', ['FCO 150 ML', 'SOB 10 ML'], ['X 150 ML', 'X 30 SOB']],
   ['NISTATINA', '100 000 UI/ML SUS', 'LIQUIDOS', 'P2', ['GOT 12 ML'], ['X 12 ML']],
-  ['OXIDO DE ZINC', '25 % UNG', 'SEMISOLIDOS', 'P1', ['TUB 50 G'], ['X 50 G']],
+  ['OXIDO DE ZINC', '25% UNG', 'SEMISOLIDOS', 'P1', ['TUB50g'], ['TUB50g CJAx1']],
 ];
 const JEFES = ['JUAN CARLOS PRUEBA QUISPE', 'ANA LUCIA MUESTRA RIOS', 'PEDRO MIGUEL EJEMPLO SALAS', 'ROSA ELENA DEMO CASTRO'];
 const GERENTES = ['LUIS ALBERTO ENSAYO TORRES', 'CARMEN JULIA SIMULA VEGA'];
@@ -155,7 +155,7 @@ export function kvDeDemostracion({ hoy = new Date(), copias = 1, semilla = 7 } =
         detalle.push({
           codigo: rmd, version: v, etapa, estado, planta, seccion, codigoPorDefecto: material, descripcion: desc, produccionEstado: prod,
           fechaAutorizacion: autorizado ? ddmm(autorizado) : '', fechaRegistro: ddmm(registro),
-          observacion: [`${iso(registro).replace(/-/g, '')}XX-F${entre(1, 3)}`, ...(pendiente ? [`SE SUSPENDE POR ${pendiente}`] : []), ...aplicados.map(linea)].join('\n'),
+          observacion: [`${iso(registro).replace(/-/g, '')}XX-F${entre(1, 3)}`, ...(estado === 'Suspendido' ? [`SE SUSPENDE POR ${pendiente || (ultima ? ['MIGRACION', 'AUDITORIA', 'NC'][nRmd % 3] : 'NUEVA VERSION')}`] : []), ...aplicados.map(linea)].join('\n'),
         });
       }
       if (prod && prod !== 'PENDIENTE') {

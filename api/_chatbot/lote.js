@@ -14,12 +14,16 @@ const RE_SALUDO = /^(hola|buen[oa]s?( dias| tardes| noches)?|saludos|estimad[oa]
 const RE_PROSA = /\b(solicit\w*|requier\w*|necesit\w*|envi(ar|o|e|en|enme|arme)|favor|adjunt\w*|siguientes?|actualizar|actualizacion|quisiera|podrian|pueden?|plantillas?|borrador(es)?)\b/;
 const RE_PREFIJO = /^.*?\b(plantillas?|borrador(?:es)?|pdf|estado|ficha)\b\s*(?:para produccion\b\s*)?(?:(?:de|del|para)\b\s*)?(?:(?:los|las|el|la)\b\s*)?(?:(?:rmd|rmds|material|materiales|producto|productos|lotes?|ordenes)\b\s*)?/i;
 // Palabras que no son parte del nombre del producto.
-const RE_RELLENO = /\b(plantillas?|borrador(es)?|rmds?|para|produccion|de|del|la|las|el|los|en|y|e|o|por|favor|codigos?|materiales|material|productos?|sap|lotes?|todas?|todos|sus|presentaciones|presentacion|etapas?)\b/g;
+const RE_RELLENO = /\b(plantillas?|borrador(es)?|rmds?|para|produccion|de|del|la|las|el|los|en|y|e|o|por|favor|codigos?|materiales|material|productos?|sap|lotes?|todas?|todos|sus(?= (?:presentacion|etapa|rmd|version|plantilla|orden|lote|material|cod))|presentaciones|presentacion|etapas?)\b/g;
 
 const ETAPA_DE_PALABRA = [[/^fab/, 'FABRICACION'], [/^env(ase|asado|asar)?$/, 'ENVASE'], [/^rec(ub\w*)?$/, 'RECUBRIMIENTO'], [/^insp?(eccion\w*)?$/, 'INSPECCION'], [/^aco(nd\w*)?$/, 'ACONDICIONADO']];
-const etapaDePalabra = (w) => (ETAPA_DE_PALABRA.find(([re]) => re.test(w)) || [])[1] || '';
+export const etapaDePalabra = (w) => (ETAPA_DE_PALABRA.find(([re]) => re.test(w)) || [])[1] || '';
 const PAL_ETAPA = '(?:fab\\w*|env(?:ase|asado|asar)?|rec(?:ub\\w*)?|insp?(?:eccion\\w*)?|aco(?:nd\\w*)?)';
 const RE_ETAPAS_FINAL = new RegExp(`(?:\\ben\\b|\\bde\\b|\\bpara\\b|[-–(|·,])\\s*((?:(?:,|\\by\\b|\\be\\b|/)?\\s*(?:${PAL_ETAPA}|todas? (?:sus |las )?(?:etapas|presentaciones)(?: (?:en|de))?)\\b\\s*)+)\\)?\\s*[.:?!]*$`);
+
+// Sin coma ni «en»: solo palabras que no forman parte del nombre de un producto («… TAB REC» no es Recubrimiento).
+const RE_ETAPAS_SUELTAS = /\s((?:(?:,|\by\b|\be\b|\/)?\s*(?:fab(?:ricacion)?|env(?:ase|asado)?|recubrimiento|inspeccion|aco(?:nd(?:icionado|icionamiento)?)?)\b\s*)+)\)?\s*[.:?!]*$/;
+const etapasAlFinal = (p) => p.match(RE_ETAPAS_FINAL) || p.match(RE_ETAPAS_SUELTAS);
 
 const etapasEn = (texto) => {
   const out = [];
@@ -38,7 +42,7 @@ export function etapasDeLinea(linea) {
   if (ini) poner(ini[1]);
   for (const m of p.matchAll(new RegExp(`\\d{7,10}[\\s\\-–·|:,]+(${PAL_ETAPA})\\b`, 'g'))) poner(m[1]);
   for (const m of p.matchAll(new RegExp(`\\b(${PAL_ETAPA})[\\s\\-–·|:,]+\\d{7,10}`, 'g'))) poner(m[1]);
-  const fin = p.match(RE_ETAPAS_FINAL);
+  const fin = etapasAlFinal(p);
   if (fin) poner(fin[1]);
   return out;
 }
@@ -53,8 +57,8 @@ export function etapasDeTexto(texto) {
 
 /** El texto sin las etapas del final («producto prueba en ENV y ACO» → «producto prueba»). */
 const sinEtapasFinal = (texto) => {
-  const p = plano(texto), m = p.match(RE_ETAPAS_FINAL);
-  return m ? String(texto).slice(0, m.index).trim() : String(texto).trim();
+  const s = String(texto).normalize('NFC').replace(/\s+/g, ' ').trim(), p = plano(s), m = etapasAlFinal(p);
+  return m && p.length === s.length ? s.slice(0, m.index).trim() : m ? p.slice(0, m.index).trim() : s;
 };
 
 export const nombreDe = (l) => plano(sinEtapasFinal(l)).replace(RE_NUMERO, ' ')
@@ -158,10 +162,11 @@ export function resolverPedido(ix, pedido) {
         noEncontrados.push({ texto: `${it.texto}${otras.length ? ` (en ${etapas.join(', ')}; tiene de ${otras.join(', ')})` : ''}`, parecidos: otras.length ? [] : hits.slice(0, 3).map((h) => h.desc) });
       }
     }
+    // En el orden en que se pidieron; lo de un mismo renglón, por etapa.
+    hallados.sort((a, b) => D.ETAPAS.indexOf(a.etapa) - D.ETAPAS.indexOf(b.etapa) || a.desc.localeCompare(b.desc));
     for (const r of hallados) if (!fams.has(r.linaje)) fams.set(r.linaje, r);
   }
-  const familias = [...fams.values()].sort((a, b) => D.ETAPAS.indexOf(a.etapa) - D.ETAPAS.indexOf(b.etapa) || a.desc.localeCompare(b.desc));
-  return { familias, noEncontrados, ocultos: [...new Set(ocultos)], notas: [...new Set(notas)] };
+  return { familias: [...fams.values()], noEncontrados, ocultos: [...new Set(ocultos)], notas: [...new Set(notas)] };
 }
 
 /**
