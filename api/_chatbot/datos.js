@@ -1,10 +1,13 @@
 // Datos de SAP que ya tiene Status RMD (tabla rmd_dashboard_kv de Supabase), para responder al instante sin esperar al
-// ejecutor: versiones y estado de cada RMD, órdenes de producción con su lote y el flujo de aprobación de Producción.
-// Llegan con «Enviar a Status RMD» desde el portal. Solo lectura. Si no hay datos o no responde, el asistente sigue como
-// antes (consulta en SAP con el ejecutor).
+// ejecutor: versiones y estado de cada RMD (con sus Observaciones), órdenes de producción con su lote y el flujo de
+// aprobación de Producción. Llegan con «Enviar a Status RMD» desde el portal. Solo lectura. Si no hay datos o no responde,
+// el asistente sigue como antes (consulta en SAP con el ejecutor).
+// Solo se muestran los RMD con una versión Autorizada, Ingresada o Suspendida: las solicitudes (aprobadas, rechazadas o
+// por aprobar), los Cancelados y los Inactivos no salen en las listas.
 import zlib from 'node:zlib';
 import { sb } from './supabase.js';
 import { plano, palabras, raiz, distancia } from './texto.js';
+import { ccDeObservacion } from './observaciones.js';
 
 const CLAVES = {
   preciso: 'val_rmd_preciso',
@@ -17,6 +20,7 @@ const ESPERA_MAX_MS = 4000; // primera carga lenta: se responde sin datos y la c
 const PLANTAS = { P1: 'ATE', P2: 'LIMA', ATE: 'ATE', LIMA: 'LIMA' };
 export const ETAPAS = ['FABRICACION', 'ENVASE', 'RECUBRIMIENTO', 'INSPECCION', 'ACONDICIONADO'];
 const NO_CUENTAN = new Set(['CANCELADO', 'SOLICITUD RECHAZADA']);
+const VISIBLES = new Set(['AUTORIZADO', 'INGRESADO', 'SUSPENDIDO']);
 
 const sinTildes = (t) => String(t || '').trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const digitos = (t) => String(t || '').replace(/\D/g, '');
@@ -112,7 +116,7 @@ export function construirIndice(valores, fechas = {}) {
       fechaRegistro: fechaDe(fReg), sol: String(sol || '').trim(),
     });
   }
-  // Detalle del Exportado (planta, fechas de autorización, estado del flujo de Producción) por código + versión + etapa.
+  // Detalle del Exportado (planta, sección, fechas, Observaciones y estado del flujo de Producción) por código + versión + etapa.
   const detalle = new Map();
   const det = Array.isArray(valores[CLAVES.detalle]) ? valores[CLAVES.detalle] : [];
   for (const x of det) {
@@ -120,9 +124,9 @@ export function construirIndice(valores, fechas = {}) {
     const k = `${String(x.codigo || '').trim()}|${Number(x.version) || 0}|${etapaNormal(x.etapa)}`;
     detalle.set(k, {
       planta: PLANTAS[String(x.planta || '').trim().toUpperCase()] || String(x.planta || '').trim(),
-      fechaAutorizacion: fechaDe(x.fechaAutorizacion), usuarioAutorizacion: String(x.usuarioAutorizacion || '').trim(),
-      produccionEstado: String(x.produccionEstado || '').trim(), seccion: String(x.seccion || '').trim(),
-      material: digitos(x.codigoPorDefecto),
+      fechaAutorizacion: fechaDe(x.fechaAutorizacion), produccionEstado: String(x.produccionEstado || '').trim(),
+      seccion: String(x.seccion || '').trim(), material: digitos(x.codigoPorDefecto), fechaRegistro: fechaDe(x.fechaRegistro),
+      observacion: typeof x.observacion === 'string' ? x.observacion : '',
     });
     // Sin datos precisos (maestro viejo): el detalle también sirve para ubicar.
     if (!filasP.length && x.codigo) {
@@ -148,10 +152,13 @@ export function construirIndice(valores, fechas = {}) {
     orden: String(o.orden || '').trim(), lote: String(o.lote || '').trim().toUpperCase(), material: digitos(o.material),
     desc: String(o.desc || '').trim(), rmd: String(o.rmd || '').trim(), inicio: fechaDe(o.inicio), centro: String(o.centro || '').trim(),
   })).filter((o) => o.orden) : [];
-  const porOrden = new Map(), porLote = new Map();
+  const porOrden = new Map(), porLote = new Map(), opsPorMaterial = new Map(), opsPorRmd = new Map();
+  const empujar = (m, k, o) => { if (!k) return; if (!m.has(k)) m.set(k, []); m.get(k).push(o); };
   for (const o of ops) {
     porOrden.set(o.orden, o);
-    if (o.lote) { if (!porLote.has(o.lote)) porLote.set(o.lote, []); porLote.get(o.lote).push(o); }
+    empujar(porLote, o.lote, o);
+    empujar(opsPorMaterial, o.material, o);
+    empujar(opsPorRmd, o.rmd, o);
   }
   // Flujo de aprobación de Producción de los Ingresados: [código, solicitud, versión, etapa, planta, estado, jefe, gerente,
   // envío al jefe, rechazado, rechazado por, motivo].
@@ -165,50 +172,107 @@ export function construirIndice(valores, fechas = {}) {
       envioJefe: fechaDe(x[8]), fechaDevuelto: fechaDe(x[9]), devueltoPor: String(x[10] || '').trim(), motivo: String(x[11] || '').trim(),
     });
   }
-  // Buscador por descripción: una entrada por master con la descripción de su última versión.
-  const buscador = [];
-  for (const [linaje, vs] of porLinaje) {
-    const ult = vs.reduce((a, b) => (b.version > a.version ? b : a));
-    if (!ult.desc) continue;
-    const terminos = new Set(palabras(ult.desc).map(raiz));
-    buscador.push({ linaje, desc: ult.desc, etapa: ult.etapa, terminos, plano: plano(ult.desc) });
-  }
   const generado = (preciso && preciso.generado) || fechas[CLAVES.preciso] || fechas[CLAVES.detalle] || '';
-  return {
-    vacio: versiones.length === 0, versiones, porLinaje, porCodigo, porMaterial, detalle, porOrden, porLote, flujo, buscador,
-    generado: fechaDe(generado), opsDesde: fechaDe(opsV && opsV.desde), opsGenerado: fechaDe(opsV && opsV.generado),
+  const ix = {
+    vacio: versiones.length === 0, versiones, porLinaje, porCodigo, porMaterial, detalle, porOrden, porLote, opsPorMaterial, opsPorRmd, flujo,
+    buscador: [], generado: fechaDe(generado), opsDesde: fechaDe(opsV && opsV.desde), opsGenerado: fechaDe(opsV && opsV.generado),
+    _res: new Map(), _porCc: null,
   };
+  // Buscador por descripción: una entrada por master que se muestra (con una versión Autorizada, Ingresada o Suspendida),
+  // con la descripción de su versión principal (la vigente, la que está en curso o la suspendida).
+  for (const linaje of porLinaje.keys()) {
+    const r = resumenFamilia(ix, linaje);
+    if (!r || !r.visible || !r.rmd || !r.desc) continue;
+    ix.buscador.push({ linaje, desc: r.desc, etapa: r.etapa, terminos: new Set(palabras(r.desc).map(raiz)), plano: plano(r.desc) });
+  }
+  return ix;
 }
 
 // ---------------------------------------------------------------- consultas
 
 const familia = (ix, linaje) => ix.porLinaje.get(linaje) || [];
-const delDetalle = (ix, v) => ix.detalle.get(`${v.rmd}|${v.version}|${v.etapa}`) || null;
+const delDetalle = (ix, v) => (v ? ix.detalle.get(`${v.rmd}|${v.version}|${v.etapa}`) || null : null);
 
-/** Resumen de un master: última versión, vigente (última Autorizada), lo que está en curso y su flujo de Producción. */
-export function resumenFamilia(ix, linaje) {
-  const vs = familia(ix, linaje).slice().sort((a, b) => b.version - a.version);
-  if (!vs.length) return null;
-  const validas = vs.filter((v) => !NO_CUENTAN.has(v.estadoN));
-  const ultima = validas[0] || vs[0];
-  const vigente = validas.find((v) => v.estadoN === 'AUTORIZADO') || null;
-  const enCurso = validas.filter((v) => (!vigente || v.version > vigente.version) && /INGRESADO|SOLICIT/.test(v.estadoN));
-  const ingresada = enCurso.find((v) => v.estadoN === 'INGRESADO') || null;
-  const d = delDetalle(ix, ultima) || (vigente && delDetalle(ix, vigente)) || {};
-  const dv = vigente ? delDetalle(ix, vigente) : null;
-  const fl = ingresada ? ix.flujo.get(`${ingresada.rmd}|${ingresada.version}`) || null : null;
-  const di = ingresada ? delDetalle(ix, ingresada) : null;
-  return {
-    linaje, rmd: ultima.rmd || (vigente && vigente.rmd) || '', desc: ultima.desc || (vigente && vigente.desc) || '', etapa: ultima.etapa,
-    material: ultima.material || (vigente && vigente.material) || '', planta: d.planta || '', ultima, vigente, enCurso, ingresada,
-    fechaAutorizacion: dv ? dv.fechaAutorizacion : null, flujo: fl, produccionEstado: di ? di.produccionEstado : '',
-    soloCanceladas: !validas.length,
-  };
+/** Controles de cambio de una versión (de sus Observaciones), o null si no hay Observaciones. */
+function ccDeVersion(ix, v) {
+  const d = delDetalle(ix, v);
+  return d && d.observacion ? ccDeObservacion(d.observacion) : null;
 }
 
-/** Masters (linajes) de un código de RMD, de un material o de un lote/orden, filtrados por etapa si se da. */
+/** Órdenes próximas de un master: las que ya tienen ese RMD y las de sus materiales que aún no tienen otro. */
+function opsDeFamilia(ix, r) {
+  const vistas = new Set(), out = [];
+  const poner = (o) => { if (!vistas.has(o.orden)) { vistas.add(o.orden); out.push(o); } };
+  for (const o of ix.opsPorRmd.get(r.rmd) || []) poner(o);
+  for (const m of r.materiales) for (const o of ix.opsPorMaterial.get(m) || []) if (!o.rmd || o.rmd === r.rmd) poner(o);
+  return out.sort((a, b) => (a.inicio ? a.inicio.getTime() : Infinity) - (b.inicio ? b.inicio.getTime() : Infinity));
+}
+
+/**
+ * Resumen de un master tal como se ve en el portal: vigente (última Autorizada), versión en curso (Ingresada más nueva) con su
+ * flujo de Producción, o la última Suspendida si no tiene ninguna de las dos. Solo cuentan los Autorizados, Ingresados y
+ * Suspendidos (visible); las solicitudes, los Cancelados y los Inactivos no se muestran.
+ */
+export function resumenFamilia(ix, linaje) {
+  if (ix._res && ix._res.has(linaje)) return ix._res.get(linaje);
+  const vs = familia(ix, linaje).slice().sort((a, b) => b.version - a.version);
+  if (!vs.length) return null;
+  const conCodigo = vs.filter((v) => v.rmd);
+  const visibles = conCodigo.filter((v) => VISIBLES.has(v.estadoN));
+  const vigente = visibles.find((v) => v.estadoN === 'AUTORIZADO') || null;
+  const ingresada = visibles.find((v) => v.estadoN === 'INGRESADO' && (!vigente || v.version > vigente.version)) || null;
+  const reales = conCodigo.filter((v) => !NO_CUENTAN.has(v.estadoN) && !/^SOLICIT/.test(v.estadoN));
+  const tope = reales[0] || null;
+  const inactivo = Boolean(tope && tope.estadoN === 'INACTIVO');
+  const suspendida = !vigente && !ingresada && !inactivo ? visibles.find((v) => v.estadoN === 'SUSPENDIDO') || null : null;
+  const visible = Boolean(vigente || ingresada || suspendida);
+  const ultima = ingresada || vigente || suspendida || tope || vs[0];
+  const base = vigente || ingresada || suspendida || ultima;
+  const d = delDetalle(ix, ultima) || delDetalle(ix, base) || {};
+  const dv = delDetalle(ix, vigente);
+  const di = delDetalle(ix, ingresada);
+  const materiales = [...new Set([base, ingresada].filter(Boolean).flatMap((v) => [v.material, ...v.recetas]).filter(Boolean))];
+  const r = {
+    linaje, rmd: base.rmd || ultima.rmd || '', desc: base.desc || ultima.desc || '', etapa: base.etapa || ultima.etapa,
+    material: base.material || ultima.material || '', materiales, planta: d.planta || (dv && dv.planta) || '', seccion: d.seccion || (dv && dv.seccion) || '',
+    visible, inactivo, ultima, vigente, ingresada, suspendida,
+    historial: visibles.map((v) => ({ version: v.version, estado: v.estadoN })),
+    fechaAutorizacion: dv ? dv.fechaAutorizacion : null,
+    fechaIngreso: ingresada ? ingresada.fechaRegistro || (di && di.fechaRegistro) || null : null,
+    flujo: ingresada ? ix.flujo.get(`${ingresada.rmd}|${ingresada.version}`) || null : null,
+    produccionEstado: di ? di.produccionEstado : '',
+    soloCanceladas: !reales.length && !visibles.length,
+  };
+  r.ops = visible ? opsDeFamilia(ix, r) : [];
+  // Los controles de cambio se leen de las Observaciones solo cuando se piden (la ficha, la búsqueda por CC).
+  const memo = {};
+  const perezoso = (k, v) => ({ enumerable: true, get: () => (k in memo ? memo[k] : (memo[k] = ccDeVersion(ix, v)) ) });
+  Object.defineProperties(r, { ccVigente: perezoso('v', vigente || suspendida), ccEnCurso: perezoso('c', ingresada) });
+  r.chip = chipDe(r);
+  if (ix._res) ix._res.set(linaje, r);
+  return r;
+}
+
+/** Etiqueta y tono del master (lo primero que se lee): vigente, en aprobación, devuelta, ingresada o suspendido. */
+export function chipDe(r) {
+  const en = r.ingresada;
+  if (!r.visible) return { etiqueta: r.inactivo ? 'Inactivo' : r.soloCanceladas ? 'Cancelado' : 'Sin versión', tono: 'tenue' };
+  if (en && r.flujo && r.flujo.devuelto) return { etiqueta: `v${en.version} devuelta`, tono: 'alerta' };
+  if (en && (r.flujo || /ENVIAD|APROB/i.test(r.produccionEstado || ''))) return { etiqueta: `v${en.version} en aprobación`, tono: 'curso' };
+  if (en) return { etiqueta: `v${en.version} ingresada`, tono: 'curso' };
+  if (r.vigente) return { etiqueta: `Vigente v${r.vigente.version}`, tono: 'ok' };
+  return { etiqueta: `Suspendido v${r.suspendida.version}`, tono: 'alerta' };
+}
+
+const porEtapaYNombre = (a, b) => ETAPAS.indexOf(a.etapa) - ETAPAS.indexOf(b.etapa) || a.desc.localeCompare(b.desc) || String(a.planta).localeCompare(String(b.planta));
+
+/**
+ * Masters (linajes) de un código de RMD, de un material o de un lote/orden, filtrados por etapa si se da.
+ * familias: los que se muestran (Autorizados, Ingresados, Suspendidos); ocultas: los demás (para explicar por qué no salen).
+ */
 export function ubicar(ix, { rmd, material, op, etapa } = {}) {
-  let linajes = new Set(), ops = [];
+  const linajes = new Set();
+  let ops = [];
   if (rmd) for (const l of ix.porCodigo.get(String(rmd).trim()) || []) linajes.add(l);
   if (op) {
     ops = opsDe(ix, op);
@@ -222,7 +286,7 @@ export function ubicar(ix, { rmd, material, op, etapa } = {}) {
   if (etapa) lista = lista.filter((r) => r.etapa === etapaNormal(etapa));
   // Primero lo vigente y lo más reciente.
   lista.sort((a, b) => Number(Boolean(b.vigente)) - Number(Boolean(a.vigente)) || (b.ultima.version - a.ultima.version));
-  return { familias: lista, ops };
+  return { familias: lista.filter((r) => r.visible && r.rmd), ocultas: lista.filter((r) => !r.visible), ops };
 }
 
 /** Órdenes que coinciden con un lote o un número de orden. */
@@ -243,10 +307,10 @@ export function clasificarNumero(ix, n) {
   return tipos;
 }
 
-/** Etapas en las que un material tiene RMD (para preguntar solo por esas). */
+/** Etapas en las que un material tiene RMD que se muestran (para preguntar solo por esas). */
 export function etapasDeMaterial(ix, material) {
   const s = new Set();
-  for (const l of ix.porMaterial.get(digitos(material)) || []) for (const v of familia(ix, l)) if (!NO_CUENTAN.has(v.estadoN)) s.add(v.etapa);
+  for (const l of ix.porMaterial.get(digitos(material)) || []) { const r = resumenFamilia(ix, l); if (r && r.visible) s.add(r.etapa); }
   return ETAPAS.filter((e) => s.has(e));
 }
 
@@ -260,8 +324,8 @@ export function descripcionMaterial(ix, material) {
 }
 
 /** Busca masters por la descripción del producto («paracetamol 500 tab»): coincidencia de palabras con tolerancia a errores. */
-export function buscarProducto(ix, texto, { etapa, limite = 6 } = {}) {
-  const q = palabras(texto).filter((w) => !/^(rmd|estado|plantilla|pdf|master|del|producto|version)$/.test(w));
+export function buscarProducto(ix, texto, { etapa, limite = 60 } = {}) {
+  const q = palabras(texto).filter((w) => !/^(rmd|rmds|estado|plantilla|plantillas|pdf|master|del|producto|productos|version|ficha|ver|buscar|todos|todas|presentaciones|presentacion)$/.test(w));
   if (!q.length) return [];
   const terminos = q.map(raiz);
   const salida = [];
@@ -274,11 +338,74 @@ export function buscarProducto(ix, texto, { etapa, limite = 6 } = {}) {
       if (q[i].length >= 3 && e.plano.includes(q[i])) { puntos += 1; continue; }
       todos = false;
     }
-    if (puntos > 0) salida.push({ linaje: e.linaje, desc: e.desc, etapa: e.etapa, puntos: puntos + (todos ? 3 : 0), todos });
+    if (puntos > 0) salida.push({ linaje: e.linaje, desc: e.desc, etapa: e.etapa, puntos: puntos + (todos ? 3 : 0), todos, fuerte: todos && puntos >= 1.5 * terminos.length });
   }
   salida.sort((a, b) => b.puntos - a.puntos || a.desc.localeCompare(b.desc));
-  const mejores = salida.filter((s) => s.todos);
-  return (mejores.length ? mejores : salida.filter((s) => s.puntos >= Math.max(2, terminos.length))).slice(0, limite);
+  // Si hay masters con todas las palabras completas, los que solo las contienen dentro de otra palabra no se muestran.
+  const fuertes = salida.filter((s) => s.fuerte), mejores = salida.filter((s) => s.todos);
+  return (fuertes.length ? fuertes : mejores.length ? mejores : salida.filter((s) => s.puntos >= Math.max(2, terminos.length))).slice(0, limite);
+}
+
+/**
+ * Todo lo que hay en el portal de un producto (por su nombre): sus RMD Autorizados, Ingresados y Suspendidos agrupados por
+ * etapa, con cuántos están vigentes, en actualización o suspendidos.
+ */
+export function explorar(ix, texto, { etapas = [], limite = 40 } = {}) {
+  const hits = buscarProducto(ix, texto, { limite: 400 });
+  let fams = hits.map((h) => resumenFamilia(ix, h.linaje)).filter((r) => r && r.visible && r.rmd);
+  if (etapas.length) fams = fams.filter((r) => etapas.includes(r.etapa));
+  const total = fams.length;
+  const recorte = fams.slice(0, limite).sort(porEtapaYNombre);
+  const grupos = ETAPAS.map((etapa) => ({ etapa, items: recorte.filter((r) => r.etapa === etapa) })).filter((g) => g.items.length);
+  return { total, mas: Math.max(0, total - recorte.length), grupos, familias: recorte, cuentas: cuentasDe(fams) };
+}
+
+export function cuentasDe(fams) {
+  const c = { vigentes: 0, enCurso: 0, suspendidos: 0 };
+  for (const r of fams) {
+    if (r.vigente) c.vigentes++;
+    if (r.ingresada) c.enCurso++;
+    if (!r.vigente && !r.ingresada) c.suspendidos++;
+  }
+  return c;
+}
+
+/** Los RMD que nombran un control de cambio en sus Observaciones: dónde está aplicado, dónde está pendiente y dónde va en curso. */
+export function buscarCc(ix, codigo) {
+  if (!ix._porCc) {
+    const m = new Map();
+    for (const vs of ix.porLinaje.values()) {
+      for (const v of vs) {
+        const d = delDetalle(ix, v);
+        if (!d || !d.observacion || !/\d{2}\s*[-–]\s*\d{2,4}/.test(d.observacion)) continue;
+        const cc = ccDeObservacion(d.observacion);
+        for (const [tipo, lista] of [['aplicado', cc.aplicados], ['pendiente', cc.pendientes]]) {
+          for (const c of lista) { if (!m.has(c)) m.set(c, []); m.get(c).push({ linaje: v.linaje, version: v.version, tipo }); }
+        }
+      }
+    }
+    ix._porCc = m;
+  }
+  const porLinaje = new Map();
+  for (const e of ix._porCc.get(codigo) || []) {
+    if (!porLinaje.has(e.linaje)) porLinaje.set(e.linaje, []);
+    porLinaje.get(e.linaje).push(e);
+  }
+  const salida = [];
+  for (const [linaje, es] of porLinaje) {
+    const r = resumenFamilia(ix, linaje);
+    if (!r || !r.visible || !r.rmd) continue;
+    const en = (v) => (v ? es.find((e) => e.version === v.version) : null);
+    const vig = en(r.vigente), cur = en(r.ingresada);
+    let situacion;
+    if (cur && cur.tipo === 'aplicado') situacion = { clave: 'curso', texto: `se aplica en la v${r.ingresada.version} (en curso)` };
+    else if (vig && vig.tipo === 'aplicado') situacion = { clave: 'aplicado', texto: `aplicado en la vigente v${r.vigente.version}` };
+    else if (cur || vig) situacion = { clave: 'pendiente', texto: `pendiente en la v${(cur ? r.ingresada : r.vigente).version}` };
+    else if (r.suspendida && en(r.suspendida)) situacion = { clave: en(r.suspendida).tipo, texto: `${en(r.suspendida).tipo} en la v${r.suspendida.version} (suspendida)` };
+    else continue; // solo lo nombran versiones anteriores
+    salida.push({ ...r, situacion });
+  }
+  return salida.sort(porEtapaYNombre);
 }
 
 // ---------------------------------------------------------------- textos
@@ -287,18 +414,9 @@ const fmtFecha = (d) => (d ? d.toLocaleDateString('es-PE', { timeZone: 'America/
 const fmtFechaHora = (d) => (d ? `${fmtFecha(d)} ${d.toLocaleTimeString('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit', hour12: false })}` : '');
 export { fmtFecha, fmtFechaHora };
 
-function estadoCorto(v) {
-  const e = v.estadoN;
-  if (e === 'AUTORIZADO') return 'Autorizada';
-  if (e === 'INGRESADO') return 'Ingresada';
-  if (e === 'SUSPENDIDO') return 'Suspendida';
-  if (e === 'INACTIVO') return 'Inactiva';
-  if (e === 'SOLICITADO') return 'Solicitada (aún no se ingresa)';
-  if (e === 'SOLICITUD APROBADA') return 'con la solicitud aprobada (por ingresar)';
-  return v.estado || 'sin estado';
-}
+const NOMBRE_ESTADO = { AUTORIZADO: 'Autorizada', INGRESADO: 'Ingresada', SUSPENDIDO: 'Suspendida', INACTIVO: 'Inactiva' };
 
-function textoFlujo(r) {
+export function textoFlujo(r) {
   const f = r.flujo;
   if (!f) {
     if (/PEND/i.test(r.produccionEstado)) return 'aún no se envía a Producción para su aprobación';
@@ -317,39 +435,55 @@ function textoFlujo(r) {
   return partes.join('; ');
 }
 
-/** Líneas del estado de un master, listas para el chat (y su versión en tarjeta para el chat web). */
-export function textoEstado(r) {
-  const lugar = [r.etapa, r.planta && `Planta ${r.planta}`].filter(Boolean).join(' · ');
-  const titulo = `RMD ${r.rmd || r.linaje}${r.desc ? ` - ${r.desc}` : ''}`;
-  const filas = [];
-  if (r.soloCanceladas) filas.push(['Estado', 'todas sus versiones están canceladas']);
-  if (r.vigente) {
-    filas.push(['Vigente', `v${r.vigente.version}${r.fechaAutorizacion ? `, autorizada el ${fmtFecha(r.fechaAutorizacion)}` : ''}`]);
-  } else if (!r.soloCanceladas) {
-    filas.push(['Vigente', 'no tiene una versión Autorizada']);
-  }
-  if (r.ultima && (!r.vigente || r.ultima.version !== r.vigente.version) && !r.soloCanceladas) {
-    const fl = r.ingresada && r.ingresada.version === r.ultima.version ? textoFlujo(r) : '';
-    filas.push(['Última', `v${r.ultima.version} ${estadoCorto(r.ultima)}${fl ? `; ${fl}` : ''}`]);
-  }
-  if (r.material) filas.push(['Material', r.material]);
-  const texto = [titulo, lugar, ...filas.map(([k, v]) => `- ${k}: ${v}`)].filter(Boolean).join('\n');
-  // Etiqueta y tono de la tarjeta del chat web: lo primero que se lee del RMD.
-  const enCurso = r.ultima && (!r.vigente || r.ultima.version !== r.vigente.version) ? r.ultima : null;
-  let etiqueta, tono;
-  if (r.soloCanceladas) { etiqueta = 'Cancelado'; tono = 'tenue'; }
-  else if (enCurso && r.flujo && r.flujo.devuelto) { etiqueta = `v${enCurso.version} devuelta`; tono = 'alerta'; }
-  else if (enCurso && enCurso.estadoN === 'INGRESADO' && (r.flujo || /ENVIAD|APROB/i.test(r.produccionEstado || ''))) { etiqueta = `v${enCurso.version} en aprobación`; tono = 'curso'; }
-  else if (enCurso && enCurso.estadoN === 'INGRESADO') { etiqueta = `v${enCurso.version} ingresada`; tono = 'curso'; }
-  else if (r.vigente) { etiqueta = `Vigente v${r.vigente.version}`; tono = 'ok'; }
-  else { etiqueta = 'Sin versión vigente'; tono = 'alerta'; }
-  return { texto, tarjeta: { titulo, subtitulo: lugar, filas, etiqueta, tono } };
-}
-
 export function textoOp(o) {
   const partes = [`orden ${o.orden}`];
   if (o.lote && o.lote !== o.orden) partes.push(`lote ${o.lote}`);
   return `${partes.join(', ')}${o.desc ? ` de ${o.material ? `${o.material} - ` : ''}${o.desc}` : ''}${o.inicio ? ` (inicia el ${fmtFecha(o.inicio)})` : ''}`;
+}
+
+const opCorta = (o) => `${o.orden}${o.lote && o.lote !== o.orden ? ` (lote ${o.lote})` : ''}${o.inicio ? `, inicia el ${fmtFecha(o.inicio)}` : ''}`;
+const listaCc = (l) => (l.length <= 4 ? l.join(', ') : `${l.slice(0, 4).join(', ')} y ${l.length - 4} más`);
+
+/** Ficha de un master, lista para el chat (y su versión en tarjeta para el chat web): lo mismo que se ve en el portal. */
+export function textoEstado(r) {
+  const lugar = [r.etapa, r.planta && `Planta ${r.planta}`, r.seccion].filter(Boolean).join(' · ');
+  const titulo = `RMD ${r.rmd || r.linaje}${r.desc ? ` - ${r.desc}` : ''}`;
+  const filas = [];
+  if (!r.visible) {
+    filas.push(['Estado', r.inactivo ? `Inactivo desde la v${r.ultima.version}: ya no se trabaja` : 'no tiene versiones Autorizadas, Ingresadas ni Suspendidas']);
+  } else {
+    if (r.vigente) filas.push(['Vigente', `v${r.vigente.version}${r.fechaAutorizacion ? `, autorizada el ${fmtFecha(r.fechaAutorizacion)}` : ''}`]);
+    else if (r.ingresada) filas.push(['Vigente', 'aún no tiene una versión Autorizada']);
+    else filas.push(['Vigente', `no tiene: está Suspendido desde la v${r.suspendida.version}`]);
+    if (r.ingresada) {
+      const fl = textoFlujo(r);
+      filas.push(['En curso', `v${r.ingresada.version} Ingresada${r.fechaIngreso ? ` el ${fmtFecha(r.fechaIngreso)}` : ''}${fl ? `; ${fl}` : ''}`]);
+    }
+    const cc = [];
+    if (r.ccVigente && r.ccVigente.aplicados.length) cc.push(`${r.vigente ? 'vigente' : 'suspendida'}: ${listaCc(r.ccVigente.aplicados)}`);
+    if (r.ccEnCurso && r.ccEnCurso.aplicados.length) cc.push(`en curso: ${listaCc(r.ccEnCurso.aplicados)}`);
+    const pend = [...new Set([...(r.ccEnCurso ? r.ccEnCurso.pendientes : (r.ccVigente ? r.ccVigente.pendientes : []))])];
+    if (pend.length) cc.push(`pendiente: ${listaCc(pend)}`);
+    if (cc.length) filas.push(['Controles de cambio', cc.join(' · ')]);
+    const otros = r.materiales.filter((m) => m !== r.material);
+    if (r.material) filas.push(['Material', `${r.material}${otros.length ? ` (también ${otros.slice(0, 3).join(', ')}${otros.length > 3 ? ` y ${otros.length - 3} más` : ''})` : ''}`]);
+    if (r.ops.length) filas.push(['Próximas órdenes', `${r.ops.slice(0, 2).map(opCorta).join('; ')}${r.ops.length > 2 ? ` y ${r.ops.length - 2} más` : ''}`]);
+    if (r.historial.length > 1) {
+      const h = r.historial.slice(0, 4).map((v) => `v${v.version} ${NOMBRE_ESTADO[v.estado] || v.estado}`);
+      filas.push(['Versiones', `${h.join(' · ')}${r.historial.length > 4 ? ` (+${r.historial.length - 4})` : ''}`]);
+    }
+  }
+  const texto = [titulo, lugar, ...filas.map(([k, v]) => `- ${k}: ${v}`)].filter(Boolean).join('\n');
+  return { texto, tarjeta: { titulo, subtitulo: lugar, filas, etiqueta: r.chip.etiqueta, tono: r.chip.tono, rmd: r.rmd } };
+}
+
+/** Fila de una lista (explorar, búsqueda): título, detalle y etiqueta. */
+export function filaLista(r) {
+  return {
+    titulo: r.desc || `RMD ${r.rmd}`, rmd: r.rmd, etapa: r.etapa,
+    detalle: [`RMD ${r.rmd}`, r.planta && `Planta ${r.planta}`].filter(Boolean).join(' · '),
+    etiqueta: r.chip.etiqueta, tono: r.chip.tono,
+  };
 }
 
 export function textoFrescura(ix) {
