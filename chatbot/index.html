@@ -41,6 +41,20 @@
   .estado.lista, .estado.ejecutando { border-color: #38bdf8; color: #38bdf8; }
   .estado.ejecutada, .estado.resuelta { border-color: var(--acento); color: var(--acento); }
   .estado.rechazada { border-color: var(--error); color: var(--error); }
+  .estado.cancelada { color: var(--tenue); }
+  .resumen { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 8px; }
+  .resumen button { background: var(--panel); color: var(--texto); border: 1px solid var(--borde); border-radius: 18px; padding: 6px 12px;
+    font: inherit; font-size: 13px; cursor: pointer; }
+  .resumen button b { font-variant-numeric: tabular-nums; margin-left: 4px; }
+  .resumen button.activo { border-color: var(--acento); color: var(--acento); }
+  #buscar { flex: 1; min-width: 220px; }
+  details.diag { background: var(--panel); border: 1px solid var(--borde); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+  details.diag summary { cursor: pointer; font-size: 14px; }
+  .diag dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 10px 0 4px; font-size: 13.5px; }
+  .diag dt { color: var(--tenue); } .diag dd { margin: 0; }
+  .diag .mal { color: var(--alerta); }
+  .tarjeta details summary { cursor: pointer; color: var(--tenue); font-size: 13px; margin-top: 6px; }
+  .tarjeta.prioridad { border-left: 3px solid var(--alerta); }
   .tenue { color: var(--tenue); font-size: 13px; }
   .oculto { display: none !important; }
   @media (max-width: 600px) { .msg { max-width: 92%; } header h1 small { display: none; } }
@@ -75,11 +89,16 @@
     <div class="fila">
       <input id="claveAnalista" type="password" placeholder="Clave de analista">
       <input id="nombreAnalista" placeholder="Tu usuario (queda como aprobador)">
-      <select id="filtro"><option value="">Todas</option><option value="nueva,revisar">Por atender</option><option value="lista,ejecutando">En ejecución</option><option value="ejecutada,resuelta,rechazada">Cerradas</option></select>
       <button class="btn primario" id="cargar">Cargar</button>
       <button class="btn" id="copiarEnlace" title="Enlace que abre la bandeja sin escribir la clave. Guárdelo en favoritos; no lo comparta.">Copiar enlace directo</button>
-      <span class="tenue" id="modoBandeja"></span>
     </div>
+    <div class="resumen" id="resumen"></div>
+    <div class="fila">
+      <input id="buscar" type="search" placeholder="Buscar por número, RMD, lote, material, persona o texto">
+      <label class="tenue"><input type="checkbox" id="auto" checked> Actualizar solo</label>
+      <span class="tenue" id="actualizado"></span>
+    </div>
+    <details class="diag" id="diag"><summary>Diagnóstico del asistente <span class="tenue" id="modoBandeja"></span></summary><div id="diagCuerpo" class="tenue">Ábralo para revisarlo.</div></details>
     <div id="listaBandeja"></div>
   </section>
 </main>
@@ -119,7 +138,7 @@
     return d;
   }
 
-  const ETIQUETA = { nueva: 'para el analista', lista: 'se aplicará en SAP', ejecutando: 'aplicándose', ejecutada: 'aplicada', revisar: 'la revisa el analista', rechazada: 'rechazada', resuelta: 'resuelta' };
+  const ETIQUETA = { nueva: 'para el analista', lista: 'en cola para SAP', ejecutando: 'atendiéndose en SAP', ejecutada: 'terminada', revisar: 'la revisa el analista', rechazada: 'rechazada', resuelta: 'resuelta', cancelada: 'cancelada' };
 
   function burbuja(texto, quien, extra) {
     const d = document.createElement('div');
@@ -183,9 +202,10 @@
       }
       return `${c.lista}: paso ${paso} → ${c.decimal} decimales`;
     }).join('\n');
+    if (s.prioridad === 'alta' && ['nueva', 'revisar'].includes(s.estado)) d.classList.add('prioridad');
     d.innerHTML = `<h3></h3><div class="tenue"></div><pre class="det"></pre><pre class="cam"></pre><pre class="res"></pre>
       <div class="fila"><input class="resp" placeholder="Responder a la persona" style="flex:1;min-width:200px"><button class="btn enviarResp">Responder</button>
-      ${s.automatica && ['nueva', 'revisar'].includes(s.estado) ? '<button class="btn primario aprobar">Aprobar y aplicar</button>' : ''}
+      ${s.automatica && ['nueva', 'revisar'].includes(s.estado) ? `<button class="btn primario aprobar">${s.estado === 'revisar' ? 'Reintentar en SAP' : 'Aprobar y aplicar'}</button>` : ''}
       ${['nueva', 'revisar'].includes(s.estado) ? '<button class="btn resolver">Marcar resuelta</button><button class="btn rechazar">Rechazar</button>' : ''}</div>`;
     d.querySelector('h3').textContent = `#${s.id} ${s.resumen || ''}`;
     const est = document.createElement('span'); est.className = 'estado ' + s.estado; est.textContent = s.estado; d.querySelector('h3').appendChild(est);
@@ -193,6 +213,10 @@
     d.querySelector('.det').textContent = s.detalle || '';
     d.querySelector('.cam').textContent = cambios ? 'Cambios para aplicar solo:\n' + cambios : '';
     d.querySelector('.res').textContent = [s.resultado && 'Resultado: ' + s.resultado, s.respuesta_analista && 'Respuesta: ' + s.respuesta_analista].filter(Boolean).join('\n');
+    if (s.ejecucion_inicio && s.ejecutado_en) {
+      const seg = Math.round((Date.parse(s.ejecutado_en) - Date.parse(s.ejecucion_inicio)) / 1000), tot = Math.round((Date.parse(s.ejecutado_en) - Date.parse(s.creado)) / 1000);
+      d.querySelector('.tenue').textContent += ` · ${seg} s en SAP, ${tot} s en total`;
+    }
     const accion = async (cuerpo) => { try { await api({ accion: 'actualizar', id: s.id, analista: $('nombreAnalista').value.trim(), ...cuerpo }, true); cargar(); } catch (e) { alertar(e.message); } };
     d.querySelector('.enviarResp').onclick = () => { const t = d.querySelector('.resp').value.trim(); if (t) accion({ respuesta: t }); };
     d.querySelector('.aprobar')?.addEventListener('click', () => accion({ estado: 'lista' }));
@@ -201,19 +225,78 @@
     return d;
   }
   function alertar(t) { const p = document.createElement('p'); p.className = 'tenue'; p.textContent = t; $('listaBandeja').prepend(p); }
-  async function cargar() {
+  const GRUPOS = [['nueva,revisar', 'Por atender'], ['lista,ejecutando', 'En SAP'], ['ejecutada,resuelta,rechazada,cancelada', 'Cerradas'], ['', 'Todas']];
+  let todas = [], filtro = leer('chatbotBandejaFiltro', 'nueva,revisar'), cargadaEn = 0;
+  const plano = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  function pintarResumen() {
+    $('resumen').innerHTML = '';
+    for (const [estados, nombre] of GRUPOS) {
+      const f = estados ? estados.split(',') : null;
+      const n = todas.filter((s) => !f || f.includes(s.estado)).length;
+      const b = document.createElement('button'); b.type = 'button'; b.className = filtro === estados ? 'activo' : '';
+      b.append(nombre); const c = document.createElement('b'); c.textContent = n; b.append(c);
+      b.onclick = () => { filtro = estados; guardar('chatbotBandejaFiltro', filtro); pintarResumen(); pintarLista(); };
+      $('resumen').append(b);
+    }
+  }
+  function pintarLista() {
+    const f = filtro ? filtro.split(',') : null;
+    const q = plano($('buscar').value).replace(/^#/, '').trim();
+    const lista = todas.filter((s) => (!f || f.includes(s.estado)) && (!q || String(s.id) === q ||
+      plano([s.resumen, s.detalle, s.rmd, s.op_lote, s.material, s.producto, s.nombre, s.area, s.contacto, s.etapa, s.resultado].join(' ')).includes(q)));
+    $('listaBandeja').innerHTML = '';
+    if (!lista.length) $('listaBandeja').innerHTML = `<p class="tenue">${q ? 'Nada coincide con la búsqueda.' : 'Sin solicitudes.'}</p>`;
+    lista.forEach((s) => $('listaBandeja').appendChild(tarjeta(s)));
+  }
+  async function cargar({ silencioso = false } = {}) {
+    // No se repinta mientras se escribe una respuesta: se espera a la siguiente vuelta.
+    if (silencioso && $('listaBandeja').contains(document.activeElement) && document.activeElement.value) return;
     try {
       const { solicitudes, modo } = await api({ accion: 'bandeja' }, true);
-      $('modoBandeja').textContent = modo === 'automatico' ? 'Modo automático: habilitar paso y decimales se aplican solos.' : 'Modo con aprobación: nada se aplica sin «Aprobar y aplicar».';
-      const f = $('filtro').value ? $('filtro').value.split(',') : null;
-      $('listaBandeja').innerHTML = '';
-      const lista = solicitudes.filter((s) => !f || f.includes(s.estado));
-      if (!lista.length) $('listaBandeja').innerHTML = '<p class="tenue">Sin solicitudes.</p>';
-      lista.forEach((s) => $('listaBandeja').appendChild(tarjeta(s)));
-    } catch (e) { $('listaBandeja').innerHTML = ''; alertar(e.message); }
+      $('modoBandeja').textContent = modo === 'automatico' ? '· modo automático' : '· modo con aprobación';
+      todas = solicitudes; cargadaEn = Date.now();
+      pintarResumen(); pintarLista(); marcarHora();
+      if ($('diag').open) diagnostico();
+    } catch (e) { if (!silencioso) { $('listaBandeja').innerHTML = ''; alertar(e.message); } }
   }
+  function marcarHora() {
+    if (!cargadaEn) return;
+    const s = Math.round((Date.now() - cargadaEn) / 1000);
+    $('actualizado').textContent = s < 5 ? 'Actualizado ahora' : `Actualizado hace ${s < 60 ? s + ' s' : Math.round(s / 60) + ' min'}`;
+  }
+  setInterval(marcarHora, 5000);
+  setInterval(() => {
+    if ($('auto').checked && !document.hidden && !$('vistaBandeja').classList.contains('oculto') && $('claveAnalista').value) cargar({ silencioso: true });
+  }, 20000);
+  $('buscar').addEventListener('input', pintarLista);
   $('cargar').onclick = () => { guardar('chatbotClaveAnalista', $('claveAnalista').value); cargar(); };
-  $('filtro').onchange = cargar;
+
+  const dur = (seg) => seg == null ? '—' : seg < 60 ? `${seg} s` : `${Math.floor(seg / 60)} min ${seg % 60 ? (seg % 60) + ' s' : ''}`.trim();
+  async function diagnostico() {
+    try {
+      const g = await api({ accion: 'diagnostico' }, true);
+      const filas = [];
+      filas.push(['Motor', `${g.motor === 'claude' ? 'con Claude' : 'guiado (sin IA de pago)'} · ${g.modo === 'automatico' ? 'aplica solo' : 'con aprobación'} · WhatsApp ${g.whatsapp ? 'listo' : 'sin configurar'}`]);
+      filas.push(['Ejecutor', g.ejecutor.aviso ? `${g.ejecutor.repo}, se le avisa al instante` : `${g.ejecutor.repo}; falta GITHUB_DISPATCH_TOKEN: solo corre cada 15 min`, !g.ejecutor.aviso]);
+      if (g.datos) {
+        const viejos = g.datos.horas > 72;
+        filas.push(['Datos de SAP', `${new Date(g.datos.generado).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' })} (hace ${g.datos.horas} h)${viejos ? '; conviene «Enviar a Status RMD» desde el portal' : ''}`, viejos]);
+        filas.push(['Contenido', `${g.datos.versiones.toLocaleString('es-PE')} versiones · ${g.datos.masters.toLocaleString('es-PE')} masters · ${g.datos.ordenes.toLocaleString('es-PE')} órdenes · ${g.datos.enFlujo} en flujo`]);
+      } else filas.push(['Datos de SAP', 'no se pudieron leer; el asistente igual funciona (el ejecutor ubica el RMD en SAP)', true]);
+      const pe = Object.entries(g.semana.porEstado).map(([k, v]) => `${k} ${v}`).join(', ');
+      filas.push(['Últimos 7 días', `${g.semana.total} solicitudes${pe ? ` (${pe})` : ''} · mediana de punta a punta ${dur(g.semana.medianaSegundos)}`]);
+      filas.push(['En cola', g.cola.lista ? `${g.cola.lista}; la más antigua espera ${g.cola.masAntiguaMin} min` : 'nada en espera', g.cola.masAntiguaMin > 20]);
+      if (g.ultima) filas.push(['Última atendida', `#${g.ultima.id} ${g.ultima.estado} · ${dur(g.ultima.segundosEnSap)} en SAP · ${dur(g.ultima.segundosTotal)} en total`]);
+      const dl = document.createElement('dl');
+      for (const [k, v, mal] of filas) {
+        const dt = document.createElement('dt'); dt.textContent = k;
+        const dd = document.createElement('dd'); dd.textContent = v; if (mal) dd.className = 'mal';
+        dl.append(dt, dd);
+      }
+      $('diagCuerpo').innerHTML = ''; $('diagCuerpo').className = ''; $('diagCuerpo').append(dl);
+    } catch (e) { $('diagCuerpo').textContent = 'No se pudo leer el diagnóstico: ' + e.message; }
+  }
+  $('diag').addEventListener('toggle', () => { if ($('diag').open) diagnostico(); });
 
   // Enlace directo (pedido de Carlos): …/chatbot/index.html#analista=<clave> abre la bandeja, guarda la clave en este
   // equipo y quita la clave de la barra de direcciones. Después basta …/chatbot/index.html#bandeja.

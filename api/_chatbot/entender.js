@@ -1,0 +1,132 @@
+// Comprensión de lo que escribe la persona, sin IA: corrige errores de tipeo del vocabulario del dominio, puntúa
+// intenciones por palabras clave y saca los datos (lote u orden, material, RMD, etapa, pasos, decimales, predecesor).
+import { corregir, plano } from './texto.js';
+
+export const ETAPAS = ['FABRICACION', 'ENVASE', 'RECUBRIMIENTO', 'INSPECCION', 'ACONDICIONADO'];
+const ABREV_ETAPA = {
+  fab: 0, fabr: 0, fabricado: 0, env: 1, envasado: 1, rec: 2, recub: 2, recubierto: 2, ins: 3, insp: 3,
+  aco: 4, acond: 4, acondicionamiento: 4,
+};
+
+// Números de paso como los ve Producción en el registro: 4.4.11 (paso) o 4.4.11.1 (proceso menor).
+const RE_NUM_PASO = /(?<![\d.])(\d{1,2}(?:\.\d{1,3}){2,3})(?![\d])/g;
+export const normalizarNumero = (n) => n.split('.').map((x) => String(Number(x))).join('.');
+export const numerosDe = (texto) => [...new Set([...String(texto || '').matchAll(RE_NUM_PASO)].map((m) => normalizarNumero(m[1])))];
+export const esProcesoMenor = (n) => n.split('.').length === 4;
+
+// «Habilitar para Producción» = quitar la casilla Estado CC (lo registra Producción y no Calidad en Operaciones).
+export const RE_CC = /habilit\w* (el |los )?(paso |pasos )?(\d[\d., y]* )?(para|a) produccion|para que (lo |los )?(registre|llene|firme|anote) produccion|(casilla|check|estado) (de )?cc\b|quitar (el |la )?(check|casilla)|lo (registra|llena) calidad|le toca a calidad|solo (deja|puede) calidad|registr\w* produccion/;
+export const RE_SIN_PRED = /sin predecesor|quitar (el )?predecesor|que no dependa|sin depende|ningun predecesor/;
+const RE_PRED = /(?:desde|despues de(?:l)?|luego de(?:l)?|que dependa de(?:l)?|dependa de(?:l)?|predecesor(?: sea)?|a partir de(?:l)?)\s*(?:el |la )?(?:paso\s*)?(\d{1,2}(?:\.\d{1,3}){2})(?![\d.])/;
+
+const PALABRA_NUM = { cero: 0, ningun: 0, ninguno: 0, sin: 0, un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6 };
+
+// [intención, peso, patrón sobre el texto corregido]. La intención es la de mayor puntaje.
+const REGLAS = [
+  ['cancelar_sol', 7, /\b(cancel\w*|anul\w*|retir\w*|elimin\w*)\b[^.]{0,25}\b(solicitud|pedido)\b|\b(cancel\w*|anul\w*)\b\s*(la |el )?#?\s*(?<![\d.])\d{1,6}(?![\d.])/],
+  ['repetir', 7, /\b(repet\w*|reenvi\w*|volver a pedir|pedir de nuevo)\b[^.]{0,20}(\b(solicitud|pedido)\b|#\s*\d|(?<![\d.])\d{1,6}(?![\d.]))|\b(enlace|link)\b[^.]{0,25}\b(vencio|caduco|expiro|vencido|no (abre|funciona|sirve))/],
+  ['habilitar', 5, /\bhabilit\w*/],
+  ['habilitar', 4, /\bpredecesor\w*|\bdepend\w*/],
+  ['habilitar', 5, RE_CC],
+  ['habilitar', 5, /no (me |nos )?(deja|permite|dejan) (registrar|anotar|llenar|firmar|ingresar|marcar)|no (puedo|podemos) (registrar|anotar|llenar|firmar|marcar)/],
+  ['habilitar', 3, /\bbloquead\w*|\bdesbloque\w*/],
+  ['decimales', 7, /\bdecimal\w*/],
+  ['decimales', 3, /\bredonde\w*/],
+  ['plantilla', 7, /\bplantilla\w*|\bborrador\w*/],
+  ['pdf', 7, /\bpdf\b/],
+  ['pdf', 3, /\b(master|maestro)\b/],
+  ['estado', 6, /\b(estado|estatus|status)\b(?!\s*(de\s*)?cc\b)/],
+  ['estado', 5, /\b(ultima|ultimo) version\b|\bversion (vigente|actual)\b|\bvigente\b|\ben que version\b|\b(esta|sigue|ya esta|estara) (autorizad|ingresad|suspendid|cancelad|aprobad)\w*|\bque version\b/],
+  ['estado', 2, /\bversion\w*\b/],
+  ['flujo', 6, /\bflujo\b|\baprobacion\b|\bquien (lo |la )?(tiene|aprueba|revisa|firma|debe aprobar)\b|\ben (manos|bandeja) de\b/],
+  ['flujo', 4, /\b(jefe|gerente)\b|\b(devuelt|rechaz)\w*/],
+  ['mis', 7, /\bmis (solicitudes|pedidos)\b|\bmi (solicitud|pedido)\b|\bcomo va (mi|el|la)\b|\bseguimiento\b|\bque paso con (mi|el|la)\b/],
+  ['consulta', 3, /\b(error|problema|falla|fallo|no carga|detenid\w*|no funciona|no responde|se cuelga|no abre|parad\w*)\b/],
+  ['consulta', 3, /\b(analista|hablar con|comunicar(me)? con|una persona|llamar)\b/],
+  ['consulta', 2, /\b(agregar|anadir|crear|falta) (un |el |los )?paso\w*|\bcambiar (el )?texto\b|\brango\b|\bversion nueva\b|\bnueva version\b/],
+  ['ayuda', 6, /^(ayuda|help|\?+|opciones)$|\bque (puedes|puede|sabes|sabe) hacer\b|\bcomo (funciona|te uso|lo uso|se usa)\b|\b(en )?que me (puedes|puede) ayudar\b/],
+  ['faq', 6, /\bpreguntas? frecuentes?\b/],
+];
+
+const RE_SALUDO = /^(hola|holi|buen[oa]s?( dias| tardes| noches)?|saludos|que tal|buen dia|alo|hey|ola|buenas)\b/;
+const RE_GRACIAS = /^(muchas )?gracias\b|^ok,? gracias|^listo,? gracias|^perfecto,? gracias|^mil gracias|^gracias\b|\bmuy amable\b/;
+const RE_DESPEDIDA = /^(chau|chao|adios|hasta luego|hasta pronto|nos vemos|bye)\b/;
+const RE_SI = /^(si|sip|claro|ok|okey|okay|dale|correcto|confirmo|confirmado|de acuerdo|procede|proceda|hazlo|hagalo|perfecto|exacto|asi es|afirmativo|listo|vale|conforme|esta bien|todo bien)\b/;
+const RE_NO = /^(no|nop|negativo|incorrecto|esta mal|para nada)\b/;
+const RE_ABORTAR = /^(cancelar|cancela|cancelo|olvidalo|olvidelo|dejalo|dejelo|ya no|no importa|salir|terminar|detener|alto)\b[.!]*$/;
+const RE_CORRECCION = /^(no,?\s+)?(era|es|mejor|perdon|disculpe?|me equivoque|corrijo|corrige|cambia|cambie|cambiar|quise decir|en realidad)\b/;
+const RE_PREGUNTA = /^\s*¿|\?\s*$|^(que|como|por que|porque|cuando|cuantos|cuantas|cual|cuales|donde|quien|se puede|puedo|es posible|para que)\b/;
+
+export function etapaDe(texto) {
+  const p = corregir(texto);
+  const exacta = ETAPAS.findIndex((e) => new RegExp(`\\b${e.toLowerCase()}\\b`).test(p));
+  if (exacta >= 0) return ETAPAS[exacta];
+  const ab = (p.match(/\b(fab|fabr|fabricado|env|envasado|rec|recub|recubierto|ins|insp|aco|acond|acondicionamiento)\b\.?/) || [])[1];
+  return ab ? ETAPAS[ABREV_ETAPA[ab]] : '';
+}
+
+const conDigito = (x) => (x && /\d/.test(x) ? x.toUpperCase() : '');
+
+/**
+ * Lo que se entendió de un mensaje.
+ * @returns {{intencion: string|null, puntaje: number, segunda: string|null, lote: string, material: string, rmd: string,
+ *   idSolicitud: number|null, sueltos: string[], etapa: string, numeros: string[], predNum: string, que: string,
+ *   decimal: number|null, saludo: boolean, gracias: boolean, despedida: boolean, si: boolean, no: boolean, abortar: boolean,
+ *   correccion: boolean, pregunta: boolean, corregido: string}}
+ */
+export function entender(texto) {
+  const crudo = String(texto || '');
+  const c = corregir(crudo);
+  const p = plano(crudo);
+
+  // ---- intención por puntaje ----
+  const puntos = {};
+  for (const [intencion, peso, re] of REGLAS) if (re.test(c)) puntos[intencion] = (puntos[intencion] || 0) + peso;
+  const orden = Object.entries(puntos).sort((a, b) => b[1] - a[1]);
+  let [intencion, puntaje] = orden[0] || [null, 0];
+  const segunda = orden[1] ? orden[1][0] : null;
+
+  // ---- datos ----
+  const idSol = (c.match(/(?:solicitud|pedido)\s*(?:n(?:ro|umero)?\.?\s*)?#?\s*(\d{1,6})\b|#\s*(\d{1,6})\b|\b(?:cancel\w*|anul\w*|repet\w*|reenvi\w*)\s+(?:la |el )?(\d{1,6})\b/) || []);
+  const idSolicitud = Number(idSol[1] || idSol[2] || idSol[3]) || null;
+  let lote = conDigito((crudo.match(/\b(?:lote|orden|op|o\.p\.)\s*(?:de\s+producci[oó]n\s*)?(?:es\s+|era\s+|n(?:ro|°|º|umero)?\.?\s*)?[:#=]?\s*([A-Za-z0-9-]{3,15})\b/i) || [])[1]);
+  const material = conDigito((crudo.match(/\b(?:material|c[oó]d(?:igo)?\.?\s+(?:de(?:l)?\s+)?(?:material|producto)|producto)\s*(?:es\s+|era\s+|n(?:ro|°|º)?\.?\s*)?[:#=]?\s*([A-Za-z0-9-]{4,18})\b/i) || [])[1]);
+  let rmd = (crudo.match(/\brmd\s*(?:n(?:ro|°|º)?\.?\s*)?[:#]?\s*(\d{4,10})\b/i) || [])[1] || '';
+  // Números sueltos: el código de un RMD (22…, 10 cifras) o de una orden (21… / 27…, 10 cifras) se reconocen por su forma;
+  // los demás los clasifica el asistente con los datos de SAP (lote, material o RMD).
+  const usados = new Set([lote, material, rmd].filter(Boolean));
+  const sueltos = [];
+  for (const m of crudo.matchAll(/(?<![\d.#])([A-Za-z]*\d[A-Za-z0-9-]{2,14})(?![\d.])/g)) {
+    const v = m[1].toUpperCase();
+    if (usados.has(v) || /^\d{1,2}(\.\d+)+$/.test(v) || idSolicitud === Number(v)) continue;
+    if (/^\d{1,3}$/.test(v)) continue; // un número corto: orden de paso, decimales o número de solicitud
+    if (!rmd && /^22\d{8}$/.test(v)) { rmd = v; continue; }
+    if (!lote && /^2[17]\d{8}$/.test(v)) { lote = v; continue; }
+    sueltos.push(v);
+  }
+  const numeros = numerosDe(crudo);
+  const pm = (c.match(RE_PRED) || [])[1];
+  const predNum = pm ? normalizarNumero(pm) : '';
+  const objetivo = predNum ? numeros.filter((n) => n !== predNum) : numeros;
+  let decimal = null;
+  const dm = c.match(/\b(\d)\s*decimal\w*|\bdecimal\w*\s*(?:a|en|de|:|=)?\s*(\d)\b(?!\.\d)|\b(cero|ningun|ninguno|sin|un|uno|una|dos|tres|cuatro|cinco|seis)\s+decimal\w*/);
+  if (dm) decimal = dm[1] !== undefined ? Number(dm[1]) : dm[2] !== undefined ? Number(dm[2]) : PALABRA_NUM[dm[3]];
+  else if (/\b(enteros?|sin decimales?)\b/.test(c) && intencion === 'decimales') decimal = 0;
+  else if (intencion === 'decimales') {
+    const fin = c.match(/\b(?:a|con|en)\s+(\d)\b(?!\.?\d)/);
+    if (fin) decimal = Number(fin[1]);
+  }
+  const que = RE_CC.test(c) ? 'cc' : RE_SIN_PRED.test(c) ? 'sin' : predNum ? 'pred' : '';
+  if (!intencion && que) { intencion = 'habilitar'; puntaje = 4; }
+  if (!intencion && decimal !== null && objetivo.length) { intencion = 'decimales'; puntaje = 4; }
+
+  return {
+    intencion, puntaje, segunda, lote, material, rmd, idSolicitud, sueltos, etapa: etapaDe(crudo), numeros: objetivo, predNum, que, decimal,
+    saludo: RE_SALUDO.test(p) || RE_SALUDO.test(c), gracias: RE_GRACIAS.test(c), despedida: RE_DESPEDIDA.test(c),
+    si: RE_SI.test(p), no: RE_NO.test(p) && !RE_SI.test(p), abortar: RE_ABORTAR.test(p), correccion: RE_CORRECCION.test(p),
+    pregunta: RE_PREGUNTA.test(crudo.trim()) || RE_PREGUNTA.test(p), corregido: c,
+  };
+}
+
+/** ¿Trae algún dato para ubicar el RMD? */
+export const traeUbicacion = (x) => Boolean(x.lote || x.material || x.rmd || (x.sueltos && x.sueltos.length));

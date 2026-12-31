@@ -35,6 +35,7 @@ export function cambioCompleto(c) {
 export function limpiarCambios(lista) {
   if (!Array.isArray(lista)) return [];
   return lista.map((c) => {
+    if (c && ACCIONES_LECTURA[c.accion]) return { accion: c.accion };
     if (c && c.numero !== undefined) {
       const x = { accion: c.accion, numero: String(c.numero).trim() };
       if (c.accion === 'configurar_decimal' && c.decimal !== undefined) x.decimal = Number(c.decimal);
@@ -122,7 +123,7 @@ export async function registrarSolicitud(input, quien, conversacion = '') {
 
 export async function misSolicitudes(contacto, limite = 5) {
   return sb(
-    `chatbot_solicitudes?contacto=eq.${enc(contacto)}&select=id,creado,resumen,estado,resultado,respuesta_analista&order=id.desc&limit=${limite}`
+    `chatbot_solicitudes?contacto=eq.${enc(contacto)}&select=id,creado,tipo,resumen,estado,resultado,respuesta_analista,ejecucion_inicio,ejecutado_en&order=id.desc&limit=${limite}`
   );
 }
 

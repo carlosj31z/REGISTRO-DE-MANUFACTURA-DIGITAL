@@ -60,7 +60,7 @@ async function comandoAnalista(texto) {
   await sb(`chatbot_solicitudes?id=eq.${enc(id)}`, { method: 'PATCH', body: cambios });
   if (cambios.estado === 'lista') await despertarEjecutor();
   if (cambios.respuesta_analista && s.canal === 'whatsapp') {
-    await enviarWhatsApp(s.contacto.replace(/^wa:/, ''), `Documentación Técnica, sobre tu solicitud #${id}: ${cambios.respuesta_analista}`);
+    await enviarWhatsApp(s.contacto.replace(/^wa:/, ''), `Documentación Técnica, sobre su solicitud #${id}: ${cambios.respuesta_analista}`);
   }
   return `Solicitud #${id}: ${cambios.estado || 'respuesta enviada'}.`;
 }
@@ -70,7 +70,7 @@ async function procesar(valor) {
   for (const m of valor.messages || []) {
     const numero = m.from;
     if (m.type !== 'text') {
-      await enviarWhatsApp(numero, 'Por ahora solo leo mensajes de texto. Escríbeme tu consulta, por favor.');
+      await enviarWhatsApp(numero, 'Por ahora solo leo mensajes de texto. Escríbame su consulta, por favor.');
       continue;
     }
     // Meta puede reenviar el mismo mensaje: se ignora si ya se vio.
