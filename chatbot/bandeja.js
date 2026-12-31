@@ -277,12 +277,12 @@
   const CUENTA = { nueva: 'por atender', revisar: 'sin aplicar', corregir: 'esperan un dato', lista: 'en cola', ejecutando: 'en SAP', ejecutada: 'terminadas', resuelta: 'atendidas', rechazada: 'rechazadas', cancelada: 'canceladas' };
   const segundos = (n) => (n === null || n === undefined ? 'sin datos' : dura(n * 1000));
   function filasDiagnostico(g) {
-    const n = (x) => x.toLocaleString('es-PE'), d = g.datos, viejos = d && d.horas > 72, pe = Object.keys(CUENTA).filter((k) => g.semana.porEstado[k]).map((k) => `${g.semana.porEstado[k]} ${g.semana.porEstado[k] === 1 ? CUENTA[k].replace(/das$/, 'da') : CUENTA[k]}`).join(', ');
+    const n = (x) => x.toLocaleString('es-PE'), d = g.datos, viejos = d && !d.enVivo && d.horas > 72, pe = Object.keys(CUENTA).filter((k) => g.semana.porEstado[k]).map((k) => `${g.semana.porEstado[k]} ${g.semana.porEstado[k] === 1 ? CUENTA[k].replace(/das$/, 'da') : CUENTA[k]}`).join(', ');
     return [
       ['Motor', `${g.motor === 'claude' ? 'Con IA' : 'Guiado, sin IA de pago'}; ${g.modo === 'automatico' ? 'aplica solo' : 'espera su aprobación'}${g.listo === false ? '. Falta ANTHROPIC_API_KEY en Vercel' : ''}`, g.listo === false],
       ['WhatsApp', g.whatsapp ? 'Conectado' : 'Sin configurar; funciona el chat web'],
       ['Ejecutor', g.ejecutor.aviso ? 'Se le avisa al instante' : 'Falta GITHUB_DISPATCH_TOKEN en Vercel: solo corre cada cierto tiempo', !g.ejecutor.aviso],
-      ['Datos de SAP', d ? `${fecha(d.generado)}, hace ${d.horas < 48 ? dura(Math.round(d.horas * 60) * 60000) : `${Math.round(d.horas / 24)} días`}${viejos ? '. Conviene «Enviar a Status RMD» desde el portal' : ''}` : 'No se pudieron leer; el RMD se ubica directo en SAP', !d || viejos],
+      ['Datos de SAP', d ? `${d.enVivo ? 'En vivo; última copia completa del ' : ''}${fecha(d.generado)}, hace ${d.horas < 48 ? dura(Math.round(d.horas * 60) * 60000) : `${Math.round(d.horas / 24)} días`}${viejos ? '. Conviene «Enviar a Status RMD» desde el portal' : ''}` : 'No se pudieron leer; el RMD se ubica directo en SAP', !d || viejos],
       d && ['Contenido', `${n(d.masters)} masters, ${n(d.versiones)} versiones, ${n(d.ordenes)} órdenes y ${n(d.enFlujo)} en aprobación`],
       ['Últimos 7 días', `${n(g.semana.total)} ${g.semana.total === 1 ? 'solicitud' : 'solicitudes'}${pe ? `: ${pe}` : ''}`],
       g.semana.medianaSegundos !== null && ['Tiempo típico', `${segundos(g.semana.medianaSegundos)} de punta a punta`],

@@ -700,6 +700,46 @@ await responde(cq.id, 'No corresponde.', { estado: 'rechazada' });
 const re = (await llamar({ accion: 'actualizar', id: cq.id, estado: 'nueva' }, analista)).body.solicitud;
 assert.equal(re.respuesta_analista, null); assert.equal(re.hilo.at(-1).texto, 'No corresponde.');
 
+// Masters en vivo: los cambios leídos de SAP van encima de lo que guardó Status RMD
+const vivo = await import('../../api/_chatbot/vivo.js'), datosMod = await import('../../api/_chatbot/datos.js');
+{
+  const t = (min) => new Date(Date.now() + min * 60000).toISOString(), con = tablas.chatbot_conversaciones;
+  const g = (contacto, mensajes, actualizado) => { const f = con.find((x) => x.contacto === contacto); if (f) Object.assign(f, { mensajes, actualizado }); else con.push({ contacto, mensajes, actualizado }); };
+  const x = (codigo, version, estado, extra = {}) => ({ codigo, solicitud: `S${codigo}${version}`, version, etapa: 'ENVASE', estado, anterior: '', principal: '', material: '5999999999', desc: 'VIVORAL 10 MG TAB BLISTER X 10', recetas: [], fechaRegistro: Date.now(),
+    fechaAutorizacion: '', planta: 'Planta Ate', seccion: 'SOLIDOS', observacion: '', produccionEstado: 'PENDIENTE', flujo: null, ...extra });
+  conDatos([
+    { key: 'val_rmd_preciso', updated_at: t(-60), value: { generado: t(-60), filas: [
+      ['2299900001', 'M:77', 1, 'Autorizado', 'ENVASE', '', '5999999999', 'VIVORAL 10 MG TAB BLISTER X 10', [], Date.now() - 9e9, 'S22999000011'], ['', 'SOL-S9', 1, 'Solicitado', 'ENVASE', '', '5999999998', 'NUEVORAL TAB', [], null, 'S9']] } },
+    { key: 'val_rmd_autorizados_detalle', updated_at: t(-60), value: [{ codigo: '2299900001', solicitud: 'S22999000011', version: 1, etapa: 'ENVASE', planta: 'P1', observacion: '', fechaAutorizacion: '01/12/2026' }] }]);
+  vivo.olvidarUso(); con.length = 0;
+  const f0 = await pedir('ficha', { rmd: '2299900001' });
+  assert.equal(f0.vigente.version, 1); assert.equal(f0.curso, null); assert.match(f0.frescura, /^Datos de SAP al /);
+  // Al abrir el asistente se despierta al lector, una sola vez
+  const avisos = () => enviados.filter((e) => e.a === 'github' && e.cuerpo.event_type === 'masters-en-vivo').length, antes = avisos();
+  process.env.GITHUB_DISPATCH_TOKEN ||= 'x';
+  const p0 = await pedir('vivo');
+  assert.deepEqual([p0.enVivo, p0.leyendo, avisos() - antes], [false, true, 1]);
+  await pedir('vivo'); vivo.olvidarUso(); await pedir('vivo');
+  assert.equal(avisos() - antes, 1); assert.ok(con.some((c) => c.contacto === vivo.USO));
+  // Llega una versión nueva con su anterior: mismo master, enviada al jefe
+  const enviada = x('2299900002', 2, 'Ingresado', { anterior: '2299900001|S22999000011|1|ENVASE', produccionEstado: 'ENVIADO', flujo: ['2299900002', 'S', '2', 'ENVASE', 'Planta Ate', 'ENVIADO', 'ANA PEREZ', '', t(-5), '', '', ''] });
+  const poner = (filas, quitadas = [], gen = t(0)) => { g(vivo.FILA, { v: 1, generado: gen, filas, quitadas }, gen); g(vivo.PULSO, {}, t(0)); datosMod.olvidarDatos(); };
+  poner([enviada]);
+  const f1 = await pedir('ficha', { linaje: 'M:77' });
+  assert.deepEqual([f1.vigente.version, f1.curso.version, f1.curso.paso, f1.planta], [1, 2, 'produccion', 'ATE']); assert.match(f1.frescura, /^En vivo desde SAP/);
+  const p1 = await pedir('vivo'); assert.equal(p1.enVivo, true); assert.notEqual(p1.cambio, p0.cambio);
+  // Se autoriza y la anterior queda Suspendida; el detalle viejo no se duplica
+  poner([x('2299900002', 2, 'Autorizado', { anterior: enviada.anterior, fechaAutorizacion: '2026-12-31' }), x('2299900001', 1, 'Suspendido')], ['|S9|1|ENVASE']);
+  const f2 = await pedir('ficha', { linaje: 'M:77' });
+  assert.deepEqual([f2.vigente.version, f2.curso, f2.versiones.length, f2.vigente.fecha], [2, null, 2, 'autorizada el 31/12/2026']);
+  assert.equal((await datosMod.datosSap()).versiones.length, 2);
+  // Una sincronización completa más nueva manda sobre cambios anteriores a ella, y sin lecturas recientes deja de estar en vivo
+  poner([enviada], [], t(-90)); assert.equal((await pedir('ficha', { linaje: 'M:77' })).curso, null);
+  poner([enviada]); g(vivo.PULSO, {}, t(-10)); datosMod.olvidarDatos();
+  const p2 = await pedir('vivo'); assert.equal(p2.enVivo, false); assert.match(p2.frescura, /^Datos de SAP al /);
+  con.length = 0;
+}
+
 // Sin datos de SAP el explorador lo dice y no falla
 tablas.rmd_dashboard_kv.length = 0; olvidarDatos();
 for (const accion of ['resumen', 'explorar', 'ficha', 'sugerir', 'exportar']) assert.equal((await pedir(accion, { rmd: '2299000003', texto: 'ambro' })).sinDatos, true, accion);

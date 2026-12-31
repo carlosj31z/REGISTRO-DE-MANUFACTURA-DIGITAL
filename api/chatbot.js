@@ -4,7 +4,8 @@ import { atender, reiniciarConversacion, motorListo, MOTOR } from './_chatbot/mo
 import { MODO, conHilo, escribirAlAnalista, reabierta, respuestaDelAnalista } from './_chatbot/solicitudes.js';
 import { sb, enc } from './_chatbot/supabase.js';
 import { despertarEjecutor, enviarWhatsApp, notificarAvance, notificarResultado, repoEjecutor, textoParaPersona, whatsappListo } from './_chatbot/avisos.js';
-import { datosSap, panorama, explorador, exportar, ficha, sugerir, SITUACIONES, ETAPAS } from './_chatbot/datos.js';
+import { datosSap, enVivo, textoFrescura, panorama, explorador, exportar, ficha, sugerir, SITUACIONES, ETAPAS } from './_chatbot/datos.js';
+import { anotarUso, despertando } from './_chatbot/vivo.js';
 import { entender } from './_chatbot/entender.js';
 
 export const config = { maxDuration: 60 };
@@ -110,6 +111,13 @@ export default async function handler(req, res) {
       case 'sugerir':
         return await explorar(b, res);
 
+      // Con el asistente abierto: mantiene la lectura de SAP y dice si cambió algo (cambio) para volver a pintar.
+      case 'vivo': {
+        const ix = await datosSap().catch(() => null);
+        await anotarUso(ix ? ix.pulso : 0);
+        return res.json(ix ? { enVivo: enVivo(ix), leyendo: !enVivo(ix) && despertando(), cambio: ix.cambio, generado: ix.generado ? ix.generado.toISOString() : null, frescura: textoFrescura(ix) } : { sinDatos: true });
+      }
+
       case 'mis_solicitudes': {
         const contacto = String(b.contacto || '');
         if (!/^web:[\w-]{8,64}$/.test(contacto)) return res.status(400).json({ error: 'Falta el contacto.' });
@@ -179,7 +187,7 @@ export default async function handler(req, res) {
           datos: ix ? {
             generado: ix.generado ? ix.generado.toISOString() : null,
             horas: ix.generado ? Math.round((Date.now() - ix.generado.getTime()) / 360000) / 10 : null,
-            versiones: ix.versiones.length, masters: ix.porLinaje.size, ordenes: ix.porOrden.size, enFlujo: ix.flujo.size,
+            enVivo: enVivo(ix), versiones: ix.versiones.length, masters: ix.porLinaje.size, ordenes: ix.porOrden.size, enFlujo: ix.flujo.size,
           } : null,
           semana: { total: recientes.length, porEstado, medianaSegundos: durac.length ? durac[Math.floor(durac.length / 2)] : null },
           cola: { lista: enCola.length, masAntiguaMin: enCola.length ? Math.round((Date.now() - new Date(enCola.at(-1).creado)) / 60000) : 0 },

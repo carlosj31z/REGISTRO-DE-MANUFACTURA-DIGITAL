@@ -4,6 +4,7 @@
 // pruebas automáticas y --demo un maestro inventado más grande, para ver el explorador lleno (--copias lo multiplica).
 // --ejecutor imita al ejecutor de GitHub Actions, para ver el seguimiento en vivo del chat: toma las solicitudes «lista»,
 // avisa el avance y las termina (un paso que empieza con 9 falla). --bandeja deja solicitudes en todos los estados.
+// --vivo imita al lector de SAP: cada 12 s autoriza o devuelve una versión Ingresada, para ver la pantalla cambiar sola.
 // Sin --simulado usa las variables de entorno reales.
 // Abre http://localhost:3000/asistente (bandeja: http://localhost:3000/chatbot/index.html#analista=analista)
 import http from 'node:http';
@@ -21,6 +22,20 @@ if (process.argv.includes('--simulado')) {
   if (process.argv.includes('--datos')) sim.tablas.rmd_dashboard_kv.push(...datos.kvDePrueba());
   if (process.argv.includes('--demo')) sim.tablas.rmd_dashboard_kv.push(...datos.kvDeDemostracion({ copias: Number(arg('--copias', 1)) }));
   if (process.argv.includes('--bandeja')) sim.sembrar(datos.solicitudesDeMuestra());
+  if (process.argv.includes('--vivo')) {
+    const { descomprimir, FILA, PULSO } = await import('../../api/_chatbot/vivo.js'), leer = (k) => descomprimir(sim.tablas.rmd_dashboard_kv.find((f) => f.key === k).value);
+    const det = new Map(leer('val_rmd_autorizados_detalle').map((d) => [`${d.codigo}|${d.version}`, d])), enCurso = leer('val_rmd_preciso').filas.filter((f) => f[3] === 'Ingresado'), filas = [];
+    const guardar = (contacto, mensajes) => { const t = sim.tablas.chatbot_conversaciones, actualizado = new Date().toISOString(), f = t.find((x) => x.contacto === contacto); if (f) Object.assign(f, { mensajes, actualizado }); else t.push({ contacto, mensajes, actualizado }); };
+    setInterval(() => guardar(PULSO, {}), 5000);
+    setInterval(() => {
+      const f = enCurso.shift(); if (!f) return;
+      const d = det.get(`${f[0]}|${f[2]}`) || {};
+      filas.push({ codigo: f[0], solicitud: f[10] || '', version: f[2], etapa: f[4], estado: 'Autorizado', anterior: '', principal: '', material: f[6], desc: f[7], recetas: f[8], fechaRegistro: f[9], fechaAutorizacion: new Date().toISOString().slice(0, 10),
+        planta: d.planta || '', seccion: d.seccion || '', observacion: d.observacion || '', produccionEstado: 'APROBADO', flujo: null });
+      guardar(FILA, { v: 1, generado: new Date().toISOString(), filas, quitadas: [] });
+      console.log('autorizado', f[0], f[7]);
+    }, 12000);
+  }
   if (process.argv.includes('--ejecutor')) {
     setInterval(() => {
       const ahora = Date.now();
