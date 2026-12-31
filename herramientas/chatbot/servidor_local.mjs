@@ -1,9 +1,11 @@
 // Servidor local para probar el chat web sin Vercel:
-//   node herramientas/chatbot/servidor_local.mjs [--simulado [--datos] [--ejecutor]] [--puerto 3000]
-// Con --simulado no hace falta ninguna clave (Supabase en memoria). --datos carga los datos de SAP de prueba
-// (datos_prueba.mjs) y --ejecutor imita al ejecutor de GitHub Actions (toma las solicitudes «lista», avisa el avance y las
-// termina), para ver el seguimiento en vivo del chat. Sin --simulado usa las variables de entorno reales.
-// Abre http://localhost:3000/chatbot/whatsapp.html
+//   node herramientas/chatbot/servidor_local.mjs [--simulado [--datos | --demo [--copias n]] [--bandeja] [--ejecutor]] [--puerto 3000]
+// Con --simulado no hace falta ninguna clave (Supabase en memoria). --datos carga los pocos RMD de prueba que usan las
+// pruebas automáticas y --demo un maestro inventado más grande, para ver el explorador lleno (--copias lo multiplica).
+// --ejecutor imita al ejecutor de GitHub Actions, para ver el seguimiento en vivo del chat: toma las solicitudes «lista»,
+// avisa el avance y las termina (un paso que empieza con 9 falla). --bandeja deja solicitudes en todos los estados.
+// Sin --simulado usa las variables de entorno reales.
+// Abre http://localhost:3000/asistente (bandeja: http://localhost:3000/chatbot/index.html#analista=analista)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +17,10 @@ if (process.argv.includes('--simulado')) {
   process.env.CHATBOT_CLAVE_ANALISTA ||= 'analista';
   const sim = await import('./simulado.mjs');
   sim.instalar();
-  if (process.argv.includes('--datos')) sim.tablas.rmd_dashboard_kv.push(...(await import('./datos_prueba.mjs')).kvDePrueba());
+  const datos = await import('./datos_prueba.mjs');
+  if (process.argv.includes('--datos')) sim.tablas.rmd_dashboard_kv.push(...datos.kvDePrueba());
+  if (process.argv.includes('--demo')) sim.tablas.rmd_dashboard_kv.push(...datos.kvDeDemostracion({ copias: Number(arg('--copias', 1)) }));
+  if (process.argv.includes('--bandeja')) sim.sembrar(datos.solicitudesDeMuestra());
   if (process.argv.includes('--ejecutor')) {
     setInterval(() => {
       const ahora = Date.now();
@@ -24,17 +29,18 @@ if (process.argv.includes('--simulado')) {
           Object.assign(s, { estado: 'ejecutando', ejecucion_inicio: new Date().toISOString(),
             resultado: `Ubiqué el RMD ${s.rmd || '2202609013'} v8 Autorizado: PRODUCTO PRUEBA 500MG TAB GRANEL. Estoy preparando lo pedido.` });
         } else if (s.estado === 'ejecutando' && ahora - Date.parse(s.ejecucion_inicio) > 9000) {
-          const doc = s.tipo === 'documento';
-          Object.assign(s, { estado: 'ejecutada', ejecutado_en: new Date().toISOString(),
-            resultado: doc ? 'Plantilla lista: https://ejemplo.supabase.co/storage/v1/object/sign/chatbot-archivos/plantilla.html?token=x'
+          const falla = (s.cambios || []).find((c) => /^9\./.test(c.numero || '')), rmd = `RMD ${s.rmd || '2202609013'} v8 Autorizado (${s.producto || 'PRODUCTO PRUEBA 500MG TAB GRANEL'})`;
+          Object.assign(s, { estado: falla ? 'revisar' : 'ejecutada', ejecutado_en: new Date().toISOString(),
+            resultado: s.tipo === 'documento' ? 'Plantilla lista: https://ejemplo.supabase.co/storage/v1/object/sign/chatbot-archivos/plantilla.html?token=x'
               : s.tipo === 'estado' ? 'El RMD 2202609013 está en la versión 8 (Autorizado), autorizada el 10/12/2026.'
-                : 'RMD 2202609013 v8 Autorizado.\n ✓ 1. Paso 4.4.11: se quitó la casilla Estado CC [ok]\nActualizado en línea.' });
+                : falla ? `${rmd}.\nNo se pudo aplicar solo:\n ✗ 1. ${falla.accion}: no existe el paso ${falla.numero} en ese RMD [error]` : `${rmd}.\n ✓ 1. quitar_cc: paso 4.4.11, se quitó la casilla Estado CC [ok]\nActualizado en línea.` });
         }
       }
     }, 1000);
   }
 }
 const { default: chatbot } = await import('../../api/chatbot.js');
+const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -45,8 +51,9 @@ http.createServer(async (req, res) => {
     req.body = crudo ? JSON.parse(crudo) : {};
     return chatbot(req, res);
   }
-  const archivo = path.join(raiz, url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname);
+  const ruta = url.pathname === '/asistente' ? '/chatbot/whatsapp.html' : url.pathname; // como el rewrite de vercel.json
+  const archivo = path.join(raiz, ruta.endsWith('/') ? ruta + 'index.html' : ruta);
   if (!archivo.startsWith(raiz) || !fs.existsSync(archivo)) { res.statusCode = 404; return res.end('No existe'); }
-  res.setHeader('Content-Type', archivo.endsWith('.html') ? 'text/html; charset=utf-8' : 'text/plain');
+  res.setHeader('Content-Type', TIPOS[path.extname(archivo)] || 'text/plain; charset=utf-8');
   fs.createReadStream(archivo).pipe(res);
-}).listen(Number(arg('--puerto', 3000)), () => console.log(`http://localhost:${arg('--puerto', 3000)}/chatbot/`));
+}).listen(Number(arg('--puerto', 3000)), () => console.log(`http://localhost:${arg('--puerto', 3000)}/asistente`));

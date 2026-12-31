@@ -1,10 +1,11 @@
 // API del asistente de configuraciones para el chat web (/chatbot/) y la bandeja del analista.
 // POST JSON { accion, ... }. Variables de entorno: ver chatbot/LEEME.md.
 import { atender, reiniciarConversacion, motorListo, MOTOR } from './_chatbot/motor.js';
-import { MODO } from './_chatbot/solicitudes.js';
+import { MODO, conHilo, escribirAlAnalista, reabierta, respuestaDelAnalista } from './_chatbot/solicitudes.js';
 import { sb, enc } from './_chatbot/supabase.js';
 import { despertarEjecutor, enviarWhatsApp, notificarAvance, notificarResultado, repoEjecutor, textoParaPersona, whatsappListo } from './_chatbot/avisos.js';
-import { datosSap } from './_chatbot/datos.js';
+import { datosSap, panorama, explorador, exportar, ficha, sugerir, SITUACIONES, ETAPAS } from './_chatbot/datos.js';
+import { entender } from './_chatbot/entender.js';
 
 export const config = { maxDuration: 60 };
 
@@ -20,6 +21,58 @@ function esAnalista(req) {
 function conClave(req) {
   const clave = process.env.CHATBOT_CLAVE;
   return (Boolean(clave) && req.headers['x-clave'] === clave) || esAnalista(req);
+}
+
+const PLANTAS = ['ATE', 'LIMA'];
+const corto = (v, max = 80) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '');
+const entero = (v, min, max, defecto) => (Number.isInteger(v) ? Math.min(max, Math.max(min, v)) : defecto);
+
+const COLUMNAS_PROPIAS = 'id,creado,tipo,resumen,estado,rmd,producto,etapa,op_lote,material,detalle,cambios,resultado,respuesta_analista,ejecucion_inicio,ejecutado_en';
+const TERMINADAS = ['ejecutada', 'revisar', 'rechazada', 'resuelta'];
+const DOCUMENTOS = { plantilla: 'Plantilla para Producción', pdf_master: 'PDF del master', estado_rmd: 'Estado en SAP' };
+
+/** Lo que el chat web muestra de una solicitud propia. Al terminar, el mismo texto que recibiría por WhatsApp. */
+function propia(fila) {
+  const s = conHilo(fila);
+  const doc = DOCUMENTOS[((s.cambios || [])[0] || {}).accion];
+  const titulo = doc || (s.tipo === 'cambio' ? s.resumen : String(s.resumen || '').split(/ - (?:RMD|lote|material) |: /)[0]);
+  const lineas = String(s.detalle || '').split('\n');
+  return {
+    id: s.id, creado: s.creado, tipo: s.tipo, titulo, resumen: s.resumen, estado: s.estado, rmd: s.rmd || '', producto: s.producto || '', etapa: s.etapa || '',
+    lote: s.op_lote || '', material: s.material || '',
+    detalle: doc ? '' : (s.tipo === 'cambio' && lineas.length > 1 ? lineas.slice(1).map((l) => l.replace(/^- /, '')).join('\n') : s.detalle || ''),
+    respuesta_analista: s.respuesta_analista || '', hilo: s.hilo, inicio: s.ejecucion_inicio || null, fin: s.ejecutado_en || null,
+    aviso: TERMINADAS.includes(s.estado) ? textoParaPersona(s) : '',
+    avance: s.estado === 'ejecutando' ? s.resultado || '' : '',
+  };
+}
+
+/** El explorador del chat web: consultas de solo lectura sobre los datos de SAP que ya tiene Status RMD. */
+async function explorar(b, res) {
+  const ix = await datosSap();
+  if (!ix) return res.json({ sinDatos: true });
+  if (b.accion === 'resumen') return res.json(panorama(ix));
+  if (b.accion === 'ficha') {
+    // Por master o, en un enlace compartido, por el código del RMD.
+    const codigo = corto(b.rmd, 20), linaje = b.linaje ? corto(b.linaje, 40) : [...(ix.porCodigo.get(codigo) || [])].find((l) => ficha(ix, l));
+    const f = linaje ? ficha(ix, linaje) : null;
+    return f ? res.json(f) : res.status(404).json({ error: 'Ese RMD no tiene una versión Autorizada, Ingresada ni Suspendida.' });
+  }
+  if (b.accion === 'sugerir') {
+    // Mientras se escribe en el chat: solo si lo escrito parece un producto o un código, no un pedido.
+    const texto = corto(b.texto), x = entender(texto);
+    return res.json({ sugerencias: x.intencion && x.intencion !== 'explorar' ? [] : sugerir(ix, texto, 5) });
+  }
+  const textos = (l, max) => (Array.isArray(l) ? l : []).slice(0, max).map((t) => corto(t, 60)).filter(Boolean);
+  const filtro = (f) => ({
+    texto: corto(f.texto), situacion: f.situacion === 'ordenes' || Object.hasOwn(SITUACIONES, f.situacion || '') ? f.situacion : '',
+    etapas: textos(f.etapas, 5).filter((e) => ETAPAS.includes(e)), planta: PLANTAS.includes(f.planta) ? f.planta : '',
+  });
+  if (b.accion === 'exportar') {
+    const f = b.filtro && typeof b.filtro === 'object' ? b.filtro : {}, dia = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d : '');
+    return res.json(exportar(ix, { ...filtro(f), cc: corto(f.cc, 20), rmds: textos(f.rmds, 200), revisor: textos(f.revisor, 20), desde: dia(f.desde), hasta: dia(f.hasta) }));
+  }
+  return res.json(explorador(ix, { ...filtro(b), offset: entero(b.offset, 0, 100000, 0), limite: entero(b.limite, 1, 60, 40) }));
 }
 
 export default async function handler(req, res) {
@@ -42,36 +95,40 @@ export default async function handler(req, res) {
         const contacto = String(b.contacto || '').trim();
         if (!texto || !/^web:[\w-]{8,64}$/.test(contacto)) return res.status(400).json({ error: 'Falta el mensaje o el contacto.' });
         const r = await atender({ canal: 'web', contacto, nombre: b.nombre, area: b.area, confiable: conClave(req) }, texto);
-        return res.json(r);
+        return res.json({ ...r, solicitudes: r.solicitudes.map(propia) });
       }
 
       case 'reiniciar':
         await reiniciarConversacion(String(b.contacto || ''));
         return res.json({ ok: true });
 
+      case 'resumen':
+      case 'explorar':
+      case 'exportar':
+      case 'ficha':
+      case 'sugerir':
+        return await explorar(b, res);
+
       case 'mis_solicitudes': {
-        // Para el chat web: al terminar, el mismo texto que recibiría por WhatsApp (sin el detalle técnico del ejecutor).
         const contacto = String(b.contacto || '');
         if (!/^web:[\w-]{8,64}$/.test(contacto)) return res.status(400).json({ error: 'Falta el contacto.' });
-        const filas = await sb(
-          `chatbot_solicitudes?contacto=eq.${enc(contacto)}&select=id,creado,tipo,resumen,estado,rmd,resultado,respuesta_analista,ejecucion_inicio,ejecutado_en&order=id.desc&limit=20`
-        );
-        const FINALES = ['ejecutada', 'revisar', 'rechazada', 'resuelta'];
-        return res.json({
-          solicitudes: filas.map((s) => ({
-            id: s.id, creado: s.creado, tipo: s.tipo, resumen: s.resumen, estado: s.estado, respuesta_analista: s.respuesta_analista,
-            inicio: s.ejecucion_inicio || null, fin: s.ejecutado_en || null,
-            aviso: FINALES.includes(s.estado) ? textoParaPersona(s) : '',
-            avance: s.estado === 'ejecutando' ? s.resultado || '' : '',
-          })),
-        });
+        const filas = await sb(`chatbot_solicitudes?contacto=eq.${enc(contacto)}&select=${COLUMNAS_PROPIAS}&order=id.desc&limit=60`);
+        return res.json({ solicitudes: filas.map(propia) });
+      }
+
+      // Le contesta al analista, o le agrega un dato, sobre una solicitud suya.
+      case 'responder': {
+        const contacto = String(b.contacto || ''), texto = String(b.texto || '').trim();
+        if (!texto || !/^web:[\w-]{8,64}$/.test(contacto)) return res.status(400).json({ error: 'Falta el mensaje o el contacto.' });
+        const r = await escribirAlAnalista({ contacto }, Number(b.id) || 0, texto);
+        return r.error ? res.status(409).json({ error: r.error }) : res.json({ solicitud: propia(r.solicitud) });
       }
 
       // ---- bandeja del analista ----
       case 'bandeja': {
         if (!esAnalista(req)) return res.status(401).json({ error: 'Clave de analista incorrecta.' });
         const filas = await sb('chatbot_solicitudes?select=*&order=id.desc&limit=200');
-        return res.json({ solicitudes: filas, modo: MODO });
+        return res.json({ solicitudes: filas.map(conHilo), modo: MODO });
       }
 
       case 'actualizar': {
@@ -82,7 +139,11 @@ export default async function handler(req, res) {
           if (!ESTADOS.includes(b.estado)) return res.status(400).json({ error: 'Estado no válido.' });
           cambios.estado = b.estado;
         }
-        if (typeof b.respuesta === 'string' && b.respuesta.trim()) cambios.respuesta_analista = b.respuesta.trim();
+        const respuesta = typeof b.respuesta === 'string' ? b.respuesta.trim() : '';
+        if (respuesta || b.estado === 'nueva') {
+          const [antes] = await sb(`chatbot_solicitudes?id=eq.${id}&select=detalle,respuesta_analista`);
+          Object.assign(cambios, respuesta ? respuestaDelAnalista(antes || {}, respuesta) : reabierta(antes || {}));
+        }
         if (b.estado === 'lista') {
           cambios.aprobado_por = String(b.analista || 'analista');
           cambios.aprobado_en = new Date().toISOString();
@@ -91,9 +152,9 @@ export default async function handler(req, res) {
         if (!s) return res.status(404).json({ error: 'No existe la solicitud.' });
         if (b.estado === 'lista') await despertarEjecutor().catch(() => {});
         if (cambios.respuesta_analista && s.canal === 'whatsapp') {
-          await enviarWhatsApp(s.contacto.replace(/^wa:/, ''), `Documentación Técnica, sobre su solicitud #${s.id}: ${cambios.respuesta_analista}`);
+          await enviarWhatsApp(s.contacto.replace(/^wa:/, ''), `Documentación Técnica, sobre su solicitud #${s.id}: ${cambios.respuesta_analista}\n\nPara contestarle escriba «responder ${s.id}» y su mensaje.`);
         }
-        return res.json({ solicitud: s });
+        return res.json({ solicitud: conHilo(s) });
       }
 
       // Salud del asistente para la bandeja: configuración, datos de SAP, cola y última ejecución. Sin datos personales.
@@ -112,7 +173,7 @@ export default async function handler(req, res) {
         const seg = (a, b) => Math.max(0, Math.round((new Date(b) - new Date(a)) / 1000));
         const durac = terminadas.map((f) => seg(f.creado, f.ejecutado_en)).sort((a, b) => a - b);
         return res.json({
-          modo: MODO, motor: MOTOR, whatsapp: whatsappListo(),
+          modo: MODO, motor: MOTOR, listo: motorListo(), whatsapp: whatsappListo(),
           ejecutor: { aviso: Boolean(process.env.GITHUB_DISPATCH_TOKEN), repo: repoEjecutor(), resultados: Boolean(process.env.CHATBOT_CLAVE_ANALISTA) },
           datos: ix ? {
             generado: ix.generado ? ix.generado.toISOString() : null,

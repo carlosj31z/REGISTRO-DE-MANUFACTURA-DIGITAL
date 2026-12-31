@@ -4,6 +4,8 @@
 //  - la API de Claude con respuestas guionadas (o, si hay ANTHROPIC_API_KEY y CHATBOT_REAL=1, la de verdad),
 //  - WhatsApp y GitHub, que solo se anotan en `enviados`.
 export const tablas = { chatbot_solicitudes: [], chatbot_conversaciones: [], chatbot_mensajes_vistos: [], rmd_dashboard_kv: [] };
+/** Solicitudes ya registradas (para ver la bandeja con algo dentro). */
+export const sembrar = (filas) => filas.forEach((f) => tablas.chatbot_solicitudes.push({ id: ++secuencia, estado: 'nueva', ...f }));
 export const enviados = [];
 export const consultas = []; // rutas de Supabase leídas (para medir cuántas lecturas hace cada respuesta)
 const CLAVES = { chatbot_conversaciones: 'contacto', chatbot_mensajes_vistos: 'id', rmd_dashboard_kv: 'key' };

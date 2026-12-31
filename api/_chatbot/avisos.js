@@ -90,6 +90,28 @@ export async function alRegistrar(s) {
   await Promise.allSettled(tareas);
 }
 
+/** Quien pidió le escribió al analista sobre una solicitud que ya tenía. */
+export async function avisarRespuesta(s, texto) {
+  const quien = [s.nombre, s.area].filter(Boolean).join(', ') || s.contacto;
+  return enviarWhatsApp(process.env.CHATBOT_WHATSAPP_ANALISTA, `Solicitud #${s.id} (${s.resumen}). ${quien} escribió:\n${texto}\n\nResponde «responder ${s.id} <texto>» para contestarle, o «resuelta ${s.id}».`);
+}
+
+/** Varias solicitudes registradas juntas: un solo aviso al ejecutor y uno al analista. */
+export async function alRegistrarLote(filas, titulo = '') {
+  const tareas = [];
+  if (filas.some((s) => s.estado === 'lista')) tareas.push(despertarEjecutor());
+  const analista = process.env.CHATBOT_WHATSAPP_ANALISTA;
+  const avisar = filas.filter((s) => !(s.tipo === 'estado' && s.estado === 'lista'));
+  if (analista && avisar.length) {
+    const quien = [avisar[0].nombre, avisar[0].area].filter(Boolean).join(', ') || avisar[0].contacto;
+    tareas.push(enviarWhatsApp(analista, [
+      `${avisar.length} solicitudes de ${quien}${titulo ? `: ${titulo}` : ''}`,
+      ...avisar.map((s) => `#${s.id} ${s.resumen}${s.estado === 'lista' ? '' : ' (por revisar)'}`),
+    ].join('\n')));
+  }
+  await Promise.allSettled(tareas);
+}
+
 /** El motivo de «revisar» en palabras simples (sin el plan técnico del ejecutor). */
 export function motivoSimple(resultado) {
   const r = String(resultado || '');
@@ -107,6 +129,8 @@ export function textoParaPersona(s) {
   const ok = s.estado === 'ejecutada';
   if (ok && (s.tipo === 'estado' || s.tipo === 'documento')) return `Solicitud #${s.id}. ${s.resultado || s.resumen}`;
   if (ok) return `Listo: su solicitud #${s.id} ya se aplicó en SAP${s.rmd ? ` (RMD ${s.rmd})` : ''} y se actualizó el RMD en línea. ${s.resumen}`;
+  if (s.estado === 'resuelta') return `El analista de Documentación Técnica dio por atendida su solicitud #${s.id}. ${s.resumen}`;
+  if (s.estado === 'rechazada') return `El analista de Documentación Técnica no pudo atender su solicitud #${s.id}. ${s.resumen}`;
   if (s.estado !== 'revisar') return `Su solicitud #${s.id} necesita que la revise el analista de Documentación Técnica; le escribirá por aquí. ${s.resumen}`;
   const motivo = motivoSimple(s.resultado);
   return `Su solicitud #${s.id} (${s.resumen}) no se pudo completar sola${motivo ? `: ${motivo}` : ''}. ` +

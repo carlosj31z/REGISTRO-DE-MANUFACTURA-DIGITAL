@@ -1,6 +1,6 @@
 // Registro de solicitudes, común al bot guiado (sin IA) y al motor con Claude.
 import { sb, enc } from './supabase.js';
-import { alRegistrar } from './avisos.js';
+import { alRegistrar, alRegistrarLote, avisarRespuesta } from './avisos.js';
 
 // automatico: los cambios completos (habilitar paso / decimales) pasan directo al ejecutor.
 // aprobacion: todo espera a que el analista lo apruebe en la bandeja o por WhatsApp.
@@ -71,7 +71,8 @@ export function origenConfiable(quien) {
   return false;
 }
 
-export async function registrarSolicitud(input, quien, conversacion = '') {
+/** Fila de chatbot_solicitudes para un pedido: valida los cambios y decide si va directo al ejecutor («lista») o al analista. */
+function armarFila(input, quien, conversacion = '') {
   const cambios = limpiarCambios(input.cambios);
   const rmdOk = /^\d{10}$/.test(String(input.rmd || '').trim());
   // El RMD se identifica por su código, por el lote (el ejecutor lo busca en «Ver OP») o por material + etapa.
@@ -86,7 +87,7 @@ export async function registrarSolicitud(input, quien, conversacion = '') {
   // cambios en SAP (la lectura sigue directa).
   const directo = input.tipo === 'estado' || input.tipo === 'documento' || MODO === 'automatico';
   const estado = automatica && directo ? 'lista' : 'nueva';
-  const fila = {
+  return {
     canal: quien.canal,
     contacto: quien.contacto,
     nombre: quien.nombre || null,
@@ -106,6 +107,20 @@ export async function registrarSolicitud(input, quien, conversacion = '') {
     estado,
     conversacion: String(conversacion || '').slice(-6000),
   };
+}
+
+/** Varios pedidos a la vez (p. ej. la plantilla de varios RMD): se guardan juntos y con un solo aviso. */
+export async function registrarLote(inputs, quien, titulo, conversacion = '') {
+  const filas = inputs.map((i) => armarFila(i, quien, conversacion));
+  if (!filas.length) return [];
+  const creadas = await sb('chatbot_solicitudes', { method: 'POST', body: filas, prefer: 'return=representation' });
+  await alRegistrarLote(creadas, titulo).catch((e) => console.error('avisos', e.message));
+  return creadas;
+}
+
+export async function registrarSolicitud(input, quien, conversacion = '') {
+  const fila = armarFila(input, quien, conversacion);
+  const { estado, automatica } = fila;
   const [creada] = await sb('chatbot_solicitudes', { method: 'POST', body: fila, prefer: 'return=representation' });
   await alRegistrar(creada).catch((e) => console.error('avisos', e.message));
   let siguiente;
@@ -119,6 +134,44 @@ export async function registrarSolicitud(input, quien, conversacion = '') {
     siguiente = 'El analista de Documentación Técnica lo revisará y responderá por este mismo chat.';
   }
   return { solicitud: creada, texto: JSON.stringify({ numero: creada.id, estado, que_sigue: siguiente }) };
+}
+
+// ---------- lo que se escriben el analista y quien pidió ----------
+// Va al final del detalle, en orden: «[Analista] …» y «[31/12 10:20] …» (quien pidió). La última respuesta del analista
+// queda en respuesta_analista hasta que le contestan.
+const TURNO = /\n\n\[(Analista|\d\d\/\d\d \d\d:\d\d)\] /;
+const DETALLE_MAX = 6000;
+const conTurno = (s) => `${s.detalle || ''}${s.respuesta_analista ? `\n\n[Analista] ${s.respuesta_analista}` : ''}`;
+
+/** La solicitud con su detalle original y, aparte, lo que se escribieron después. */
+export function conHilo(s) {
+  const [detalle, ...resto] = String(s.detalle || '').split(TURNO), hilo = [];
+  for (let i = 0; i < resto.length; i += 2) hilo.push({ analista: resto[i] === 'Analista', cuando: resto[i] === 'Analista' ? '' : resto[i], texto: resto[i + 1] });
+  return { ...s, detalle, hilo };
+}
+
+/** Lo que cambia al contestar el analista: su respuesta anterior, si la hubo, pasa al hilo. */
+export const respuestaDelAnalista = (s, texto) => ({
+  respuesta_analista: texto, ...(s.respuesta_analista && s.respuesta_analista !== texto ? { detalle: conTurno(s) } : {}),
+});
+
+/** Al volver a abrirla, lo que respondió el analista pasa al hilo: le toca otra vez a él. */
+export const reabierta = (s) => (s.respuesta_analista ? { respuesta_analista: null, detalle: conTurno(s) } : {});
+
+/** Quien pidió le escribe al analista sobre su solicitud (le contesta o agrega un dato): queda otra vez por atender. */
+export async function escribirAlAnalista(quien, id, texto) {
+  const [s] = await sb(`chatbot_solicitudes?id=eq.${enc(id)}&contacto=eq.${enc(quien.contacto)}&select=*`);
+  if (!s) return { error: `No encuentro la solicitud #${id} entre las suyas.` };
+  if (s.estado === 'cancelada') return { error: `La solicitud #${id} está cancelada. Pídala de nuevo, por favor.` };
+  if (['lista', 'ejecutando'].includes(s.estado)) return { error: `La solicitud #${id} se está atendiendo en SAP. Le aviso apenas termine; si algo falta, entonces le escribe al analista.` };
+  const dicho = String(texto || '').trim().slice(0, 1500), lima = new Date(Date.now() - 5 * 3600e3).toISOString();
+  const detalle = `${conTurno(s)}\n\n[${lima.slice(8, 10)}/${lima.slice(5, 7)} ${lima.slice(11, 16)}] ${dicho}`;
+  if (detalle.length > DETALLE_MAX) return { error: `La solicitud #${id} ya tiene muchos mensajes. Registre una consulta nueva, por favor.` };
+  const [solicitud] = await sb(`chatbot_solicitudes?id=eq.${enc(id)}`, {
+    method: 'PATCH', body: { detalle, respuesta_analista: null, estado: s.estado === 'revisar' ? 'revisar' : 'nueva' }, prefer: 'return=representation',
+  });
+  await avisarRespuesta(solicitud, dicho).catch((e) => console.error('avisos', e.message));
+  return { solicitud };
 }
 
 export async function misSolicitudes(contacto, limite = 5) {

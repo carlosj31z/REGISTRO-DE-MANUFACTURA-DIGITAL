@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import { waitUntil } from '@vercel/functions';
 import { atender, reiniciarConversacion } from './_chatbot/motor.js';
+import { respuestaDelAnalista } from './_chatbot/solicitudes.js';
 import { sb, enc } from './_chatbot/supabase.js';
 import { despertarEjecutor, enviarWhatsApp, resumenSolicitud } from './_chatbot/avisos.js';
 
@@ -50,17 +51,17 @@ async function comandoAnalista(texto) {
     if (!s.automatica) return `La #${id} no tiene cambios que el sistema pueda aplicar solo. Respóndele con «responder ${id} …» o márcala «resuelta ${id}».`;
     Object.assign(cambios, { estado: 'lista', aprobado_por: 'analista (WhatsApp)', aprobado_en: new Date().toISOString() });
   } else if (v === 'rechazar') {
-    Object.assign(cambios, { estado: 'rechazada', respuesta_analista: resto || 'Rechazada por Documentación Técnica.' });
+    Object.assign(cambios, { estado: 'rechazada', ...respuestaDelAnalista(s, resto || 'Rechazada por Documentación Técnica.') });
   } else if (v === 'responder') {
     if (!resto) return 'Escribe el texto después del número.';
-    cambios.respuesta_analista = resto;
+    Object.assign(cambios, respuestaDelAnalista(s, resto));
   } else {
     cambios.estado = 'resuelta';
   }
   await sb(`chatbot_solicitudes?id=eq.${enc(id)}`, { method: 'PATCH', body: cambios });
   if (cambios.estado === 'lista') await despertarEjecutor();
   if (cambios.respuesta_analista && s.canal === 'whatsapp') {
-    await enviarWhatsApp(s.contacto.replace(/^wa:/, ''), `Documentación Técnica, sobre su solicitud #${id}: ${cambios.respuesta_analista}`);
+    await enviarWhatsApp(s.contacto.replace(/^wa:/, ''), `Documentación Técnica, sobre su solicitud #${id}: ${cambios.respuesta_analista}\n\nPara contestarle escriba «responder ${id}» y su mensaje.`);
   }
   return `Solicitud #${id}: ${cambios.estado || 'respuesta enviada'}.`;
 }
