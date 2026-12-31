@@ -81,7 +81,7 @@ const RE_GRACIAS = /^(muchas )?gracias\b|^ok,? gracias|^listo,? gracias|^perfect
 const RE_DESPEDIDA = /^(chau|chao|adios|hasta luego|hasta pronto|nos vemos|bye)\b/;
 const RE_SI = /^(si|sip|claro|ok|okey|okay|dale|correcto|confirmo|confirmado|de acuerdo|procede|proceda|hazlo|hagalo|perfecto|exacto|asi es|afirmativo|listo|vale|conforme|esta bien|todo bien)\b/;
 const RE_NO = /^(no|nop|negativo|incorrecto|esta mal|para nada)\b/;
-const RE_ABORTAR = /^(cancelar|cancela|cancelo|olvidalo|olvidelo|dejalo|dejelo|ya no|no importa|salir|terminar|detener|alto)\b[.!]*$/;
+const RE_ABORTAR = /^(cancelar|cancela|cancelo|olvidalo|olvidelo|dejalo|dejelo|ya no|no importa|salir|terminar|detener|alto)( todo| eso| el pedido)?\b[.!]*$/;
 const RE_CORRECCION = /^(no,?\s+)?(era|es|mejor|perdon|disculpe?|me equivoque|corrijo|corrige|cambia|cambie|cambiar|quise decir|en realidad)\b/;
 const RE_PREGUNTA = /^\s*¿|\?\s*$|^(que|como|por que|porque|cuando|cuantos|cuantas|cual|cuales|donde|quien|se puede|puedo|es posible|para que)\b/;
 

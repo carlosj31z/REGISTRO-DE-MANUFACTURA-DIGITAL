@@ -4,7 +4,8 @@ import { atender, reiniciarConversacion, motorListo, MOTOR } from './_chatbot/mo
 import { MODO } from './_chatbot/solicitudes.js';
 import { sb, enc } from './_chatbot/supabase.js';
 import { despertarEjecutor, enviarWhatsApp, notificarAvance, notificarResultado, repoEjecutor, textoParaPersona, whatsappListo } from './_chatbot/avisos.js';
-import { datosSap } from './_chatbot/datos.js';
+import { datosSap, panorama, explorador, ficha, sugerir, SITUACIONES, ETAPAS } from './_chatbot/datos.js';
+import { entender } from './_chatbot/entender.js';
 
 export const config = { maxDuration: 60 };
 
@@ -20,6 +21,33 @@ function esAnalista(req) {
 function conClave(req) {
   const clave = process.env.CHATBOT_CLAVE;
   return (Boolean(clave) && req.headers['x-clave'] === clave) || esAnalista(req);
+}
+
+const PLANTAS = ['ATE', 'LIMA'];
+const corto = (v, max = 80) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '');
+const entero = (v, min, max, defecto) => (Number.isInteger(v) ? Math.min(max, Math.max(min, v)) : defecto);
+
+/** El explorador del chat web: consultas de solo lectura sobre los datos de SAP que ya tiene Status RMD. */
+async function explorar(b, res) {
+  const ix = await datosSap();
+  if (!ix) return res.json({ sinDatos: true });
+  if (b.accion === 'resumen') return res.json(panorama(ix));
+  if (b.accion === 'ficha') {
+    // Por master o, en un enlace compartido, por el código del RMD.
+    const codigo = corto(b.rmd, 20), linaje = b.linaje ? corto(b.linaje, 40) : [...(ix.porCodigo.get(codigo) || [])].find((l) => ficha(ix, l));
+    const f = linaje ? ficha(ix, linaje) : null;
+    return f ? res.json(f) : res.status(404).json({ error: 'Ese RMD no tiene una versión Autorizada, Ingresada ni Suspendida.' });
+  }
+  if (b.accion === 'sugerir') {
+    // Mientras se escribe en el chat: solo si lo escrito parece un producto o un código, no un pedido.
+    const texto = corto(b.texto), x = entender(texto);
+    return res.json({ sugerencias: x.intencion && x.intencion !== 'explorar' ? [] : sugerir(ix, texto, 5) });
+  }
+  const situacion = b.situacion === 'ordenes' || SITUACIONES[b.situacion] ? b.situacion : '';
+  return res.json(explorador(ix, {
+    texto: corto(b.texto), situacion, etapas: (Array.isArray(b.etapas) ? b.etapas : []).filter((e) => ETAPAS.includes(e)),
+    planta: PLANTAS.includes(b.planta) ? b.planta : '', offset: entero(b.offset, 0, 100000, 0), limite: entero(b.limite, 1, 60, 40),
+  }));
 }
 
 export default async function handler(req, res) {
@@ -49,12 +77,18 @@ export default async function handler(req, res) {
         await reiniciarConversacion(String(b.contacto || ''));
         return res.json({ ok: true });
 
+      case 'resumen':
+      case 'explorar':
+      case 'ficha':
+      case 'sugerir':
+        return await explorar(b, res);
+
       case 'mis_solicitudes': {
         // Para el chat web: al terminar, el mismo texto que recibiría por WhatsApp (sin el detalle técnico del ejecutor).
         const contacto = String(b.contacto || '');
         if (!/^web:[\w-]{8,64}$/.test(contacto)) return res.status(400).json({ error: 'Falta el contacto.' });
         const filas = await sb(
-          `chatbot_solicitudes?contacto=eq.${enc(contacto)}&select=id,creado,tipo,resumen,estado,rmd,resultado,respuesta_analista,ejecucion_inicio,ejecutado_en&order=id.desc&limit=20`
+          `chatbot_solicitudes?contacto=eq.${enc(contacto)}&select=id,creado,tipo,resumen,estado,rmd,resultado,respuesta_analista,ejecucion_inicio,ejecutado_en&order=id.desc&limit=60`
         );
         const FINALES = ['ejecutada', 'revisar', 'rechazada', 'resuelta'];
         return res.json({

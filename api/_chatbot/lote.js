@@ -19,7 +19,7 @@ const RE_RELLENO = /\b(plantillas?|borrador(es)?|rmds?|para|produccion|de|del|la
 const ETAPA_DE_PALABRA = [[/^fab/, 'FABRICACION'], [/^env(ase|asado|asar)?$/, 'ENVASE'], [/^rec(ub\w*)?$/, 'RECUBRIMIENTO'], [/^insp?(eccion\w*)?$/, 'INSPECCION'], [/^aco(nd\w*)?$/, 'ACONDICIONADO']];
 const etapaDePalabra = (w) => (ETAPA_DE_PALABRA.find(([re]) => re.test(w)) || [])[1] || '';
 const PAL_ETAPA = '(?:fab\\w*|env(?:ase|asado|asar)?|rec(?:ub\\w*)?|insp?(?:eccion\\w*)?|aco(?:nd\\w*)?)';
-const RE_ETAPAS_FINAL = new RegExp(`(?:\\ben\\b|\\bde\\b|\\bpara\\b|[-–(|·,])\\s*((?:(?:,|\\by\\b|\\be\\b|/)?\\s*(?:${PAL_ETAPA}|todas? (?:sus |las )?(?:etapas|presentaciones)(?: (?:en|de))?)\\b\\s*)+)\\)?\\s*[.:]*$`);
+const RE_ETAPAS_FINAL = new RegExp(`(?:\\ben\\b|\\bde\\b|\\bpara\\b|[-–(|·,])\\s*((?:(?:,|\\by\\b|\\be\\b|/)?\\s*(?:${PAL_ETAPA}|todas? (?:sus |las )?(?:etapas|presentaciones)(?: (?:en|de))?)\\b\\s*)+)\\)?\\s*[.:?!]*$`);
 
 const etapasEn = (texto) => {
   const out = [];
@@ -58,7 +58,7 @@ const sinEtapasFinal = (texto) => {
 };
 
 export const nombreDe = (l) => plano(sinEtapasFinal(l)).replace(RE_NUMERO, ' ')
-  .replace(new RegExp(`(^|\\s)(fabricacion|envase|envasado|recubrimiento|inspeccion|acondicionado|acondicionamiento)(?=\\s|$|[:.])`, 'g'), ' ')
+  .replace(new RegExp(`(^|\\s)(fabricacion|envase|envasado|recubrimiento|inspeccion|acondicionado|acondicionamiento)(?=\\s|$|[:.,;?!)])`, 'g'), ' ')
   .replace(RE_RELLENO, ' ').replace(/[:;,()[\]\-–|·"«»¿?¡!]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 const codigosDe = (linea, ix) => {

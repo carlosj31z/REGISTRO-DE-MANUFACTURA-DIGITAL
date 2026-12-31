@@ -1,17 +1,20 @@
 // Filtros escritos con palabras, como los de la lista del portal: «suspendidos de envase en ATE», «autorizados esta semana»,
-// «qué devolvió Producción», «qué tiene pendiente el jefe JPEREZ». Solo reconoce lo que se pide; los datos los da datos.js.
+// «qué falta autorizar», «qué devolvió Producción», «qué tiene pendiente Juan Pérez». Solo reconoce lo que se pide; los datos
+// los da datos.js.
 import { plano } from './texto.js';
 import { diaLima } from './datos.js';
 
 const SITUACION = [
   ['devueltos', /\b(devuelt|rechazad|devolvi)\w*/],
-  ['aprobacion', /\b(en|flujo de|pendientes? de|falta\w*(?: la)?|por|sin) (aprobacion|autorizacion|aprobar|autorizar|revision|revisar)\b|\bflujo\b/],
+  ['autorizar', /\b(por|sin|para|pendientes? de|falta\w*(?: la)?|espera de) (autorizar|autorizacion)\b|\baprob(ad[oa]s?|o|aron) (por |en )?(el |la )?(produccion|jefe|gerente)\b/],
+  ['aprobacion', /\b(en|flujo de|pendientes? de|falta\w*(?: la)?|por|sin) (aprobacion|aprobar|revision|revisar)\b/],
+  ['flujo', /\bflujo\b/],
   ['suspendidos', /\bsuspendid\w*/],
   ['curso', /\bingresad\w*|\ben (curso|actualizacion|proceso de actualizacion)\b/],
-  ['vigentes', /\b(autoriz(ad\w*|aron|o)|vigentes?)\b/],
+  ['vigentes', /\b(autoriz(ad\w*|aron|o)|aprob(ad[oa]s|aron|o)|vigentes?)\b/],
 ];
 // Un listado se pide en plural o con «qué RMD», «cuántos», «lista de»; en singular se pregunta por un RMD concreto.
-const RE_LISTADO = /\b(devueltos|devueltas|rechazados|rechazadas|suspendidos|suspendidas|ingresados|ingresadas|autorizados|autorizadas|vigentes)\b|\b(cuant[oa]s|cuales|list\w*|tod[oa]s|rmds|(?<!por )que (?:rmd|hay|se|devolvio|devolvieron|tiene|falta|esta|estan))\b|^rmd\b/;
+const RE_LISTADO = /\b(devueltos|devueltas|rechazados|rechazadas|suspendidos|suspendidas|ingresados|ingresadas|autorizados|autorizadas|aprobados|aprobadas|vigentes)\b|\b(cuant[oa]s|cuales|list\w*|tod[oa]s|rmds|(?<!por )que (?:rmd|hay|se|devolvio|devolvieron|tiene|falta|esta|estan))\b|^rmd\b|^(?:l[oa]s (?:que estan )?)?(?:pendientes? (?:de|por)|por (?:autorizar|aprobar)|en (?:aprobacion|revision|curso|el flujo))\b/;
 // Una duda sobre la palabra («¿qué significa suspendido?») no pide un listado.
 const RE_DUDA = /\b(signific\w*|quiere decir|diferencia|por que|porque|que (?:es|son)|como)\b/;
 
@@ -56,14 +59,18 @@ export const situacionDe = (c) => (SITUACION.find(([, re]) => re.test(c)) || [])
 
 /**
  * El filtro que trae un mensaje ya corregido, o null si no pide un listado.
- * @param {Set<string>} revisores usuarios de los jefes y gerentes que tienen versiones en su bandeja
+ * @param {{nombres: string[], texto: string} | null} revisor jefe o gerente nombrado en el mensaje (datos.buscarRevisor)
  */
-export function filtroDe(corregido, original, revisores = new Set(), ahora = new Date()) {
+export function filtroDe(corregido, original, revisor = null, ahora = new Date()) {
   if (RE_DUDA.test(plano(original))) return null;
-  const usuario = [...String(original || '').toUpperCase().matchAll(/\b[A-Z]{5,12}\b/g)].map((m) => m[0]).find((u) => revisores.has(u)) || '';
+  // «qué tiene pendiente Juan Pérez», «lo que está con el gerente Pérez»: lo que está en su bandeja.
+  const conRevisor = Boolean(revisor && /\b(que|cual(es)?|cuant[oa]s|pendientes?|bandeja|tiene|list\w*|rmds?)\b/.test(corregido));
   let situacion = situacionDe(corregido);
-  if (usuario && (!situacion || situacion === 'curso')) situacion = 'aprobacion';
-  if (!situacion || !(usuario || RE_LISTADO.test(corregido) || RE_LISTADO.test(plano(original)))) return null;
+  if (conRevisor && (!situacion || situacion === 'curso' || situacion === 'flujo')) situacion = 'aprobacion';
+  if (!situacion || !(conRevisor || RE_LISTADO.test(corregido) || RE_LISTADO.test(plano(original)))) return null;
   const r = rangoDe(original, ahora);
-  return { situacion, revisor: usuario, desde: r ? r.desde : '', hasta: r ? r.hasta : '', cuando: r ? r.texto : '' };
+  return {
+    situacion, revisor: conRevisor ? revisor.nombres : [], quien: conRevisor ? revisor.texto : '',
+    desde: r ? r.desde : '', hasta: r ? r.hasta : '', cuando: r ? r.texto : '',
+  };
 }
