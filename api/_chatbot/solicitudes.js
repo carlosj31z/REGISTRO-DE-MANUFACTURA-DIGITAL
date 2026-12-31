@@ -1,6 +1,6 @@
 // Registro de solicitudes, común al bot guiado (sin IA) y al motor con Claude.
 import { sb, enc } from './supabase.js';
-import { alRegistrar } from './avisos.js';
+import { alRegistrar, alRegistrarLote } from './avisos.js';
 
 // automatico: los cambios completos (habilitar paso / decimales) pasan directo al ejecutor.
 // aprobacion: todo espera a que el analista lo apruebe en la bandeja o por WhatsApp.
@@ -71,7 +71,8 @@ export function origenConfiable(quien) {
   return false;
 }
 
-export async function registrarSolicitud(input, quien, conversacion = '') {
+/** Fila de chatbot_solicitudes para un pedido: valida los cambios y decide si va directo al ejecutor («lista») o al analista. */
+function armarFila(input, quien, conversacion = '') {
   const cambios = limpiarCambios(input.cambios);
   const rmdOk = /^\d{10}$/.test(String(input.rmd || '').trim());
   // El RMD se identifica por su código, por el lote (el ejecutor lo busca en «Ver OP») o por material + etapa.
@@ -86,7 +87,7 @@ export async function registrarSolicitud(input, quien, conversacion = '') {
   // cambios en SAP (la lectura sigue directa).
   const directo = input.tipo === 'estado' || input.tipo === 'documento' || MODO === 'automatico';
   const estado = automatica && directo ? 'lista' : 'nueva';
-  const fila = {
+  return {
     canal: quien.canal,
     contacto: quien.contacto,
     nombre: quien.nombre || null,
@@ -106,6 +107,20 @@ export async function registrarSolicitud(input, quien, conversacion = '') {
     estado,
     conversacion: String(conversacion || '').slice(-6000),
   };
+}
+
+/** Varios pedidos a la vez (p. ej. la plantilla de varios RMD): se guardan juntos y con un solo aviso. */
+export async function registrarLote(inputs, quien, titulo, conversacion = '') {
+  const filas = inputs.map((i) => armarFila(i, quien, conversacion));
+  if (!filas.length) return [];
+  const creadas = await sb('chatbot_solicitudes', { method: 'POST', body: filas, prefer: 'return=representation' });
+  await alRegistrarLote(creadas, titulo).catch((e) => console.error('avisos', e.message));
+  return creadas;
+}
+
+export async function registrarSolicitud(input, quien, conversacion = '') {
+  const fila = armarFila(input, quien, conversacion);
+  const { estado, automatica } = fila;
   const [creada] = await sb('chatbot_solicitudes', { method: 'POST', body: fila, prefer: 'return=representation' });
   await alRegistrar(creada).catch((e) => console.error('avisos', e.message));
   let siguiente;

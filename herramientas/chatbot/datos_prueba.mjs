@@ -21,16 +21,31 @@ const FILAS = [
   // Código de RMD repetido en SAP en dos masters distintos.
   ['2202609647', 'M:2202609647', 2, 'Ingresado', 'ACONDICIONADO', '', '6000004444', 'MUCOPRUEBA JBE 120ML', [['6000004444', '0001']], dia(10), ''],
   ['2202609647', 'M:19099', 4, 'Cancelado', 'ENVASE', '', '6000005555', 'BUCOPRUEBA SOL 60ML', [['6000005555', '0001']], dia(9), ''],
+  // Producto de demostración con los estados que no se muestran: Suspendido sin vigente, Inactivo, Cancelado y solicitudes.
+  ['2202609040', 'M:2202609040', 4, 'Suspendido', 'ENVASE', '', '5000001234', 'CREMA DEMO 20G TUB', [['5000001234', '0001']], dia(2), ''],
+  ['2202609040', 'M:2202609040', 5, 'Suspendido', 'ENVASE', '', '5000001234', 'CREMA DEMO 20G TUB', [['5000001234', '0001']], dia(8), ''],
+  ['2202609041', 'M:2202609041', 2, 'Suspendido', 'ACONDICIONADO', '', '6000001235', 'CREMA DEMO 20G X 1', [['6000001235', '0001']], dia(2), ''],
+  ['2202609041', 'M:2202609041', 3, 'Inactivo', 'ACONDICIONADO', '', '6000001235', 'CREMA DEMO 20G X 1', [['6000001235', '0001']], dia(9), ''],
+  ['2202609042', 'M:2202609042', 1, 'Cancelado', 'FABRICACIÓN', '', '5000001233', 'CREMA DEMO 20G GRANEL', [['5000001233', '0001']], dia(3), ''],
+  ['2202609043', 'M:2202609043', 6, 'Autorizado', 'FABRICACIÓN', '', '5000001233', 'CREMA DEMO 20G GRANEL', [['5000001233', '0001']], dia(6), ''],
+  ['', '', 1, 'Solicitud Rechazada', 'ACONDICIONADO', '', '6000001236', 'CREMA DEMO 20G X 2', [['6000001236', '0001']], dia(12), '1202605999'],
+  ['', '', 1, 'Solicitud Aprobada', 'ENVASE', '', '5000001237', 'CREMA DEMO 40G TUB', [], dia(13), '1202605998'],
 ];
 
 const DETALLE = [
-  { codigo: '2202609013', version: 8, etapa: 'FABRICACIÓN', estado: 'Autorizado', planta: 'P2', fechaAutorizacion: '10/12/2026', codigoPorDefecto: '3000123', descripcion: 'PRODUCTO PRUEBA 500MG TAB GRANEL' },
-  { codigo: '2202609013', version: 9, etapa: 'FABRICACIÓN', estado: 'Ingresado', planta: 'P2', fechaAutorizacion: '', codigoPorDefecto: '3000123', produccionEstado: 'Enviado' },
+  { codigo: '2202609013', version: 8, etapa: 'FABRICACIÓN', estado: 'Autorizado', planta: 'P2', fechaAutorizacion: '10/12/2026', codigoPorDefecto: '3000123', descripcion: 'PRODUCTO PRUEBA 500MG TAB GRANEL',
+    seccion: 'SOLIDOS', observacion: '20261205XX F2\n26-900-CC/X.Prueba/2026-12-01;Cambio de equipo de demostracion;proceso;moderado' },
+  { codigo: '2202609013', version: 9, etapa: 'FABRICACIÓN', estado: 'Ingresado', planta: 'P2', fechaAutorizacion: '', codigoPorDefecto: '3000123', produccionEstado: 'Enviado',
+    seccion: 'SOLIDOS', observacion: '20261226XX F2\nPENDIENTE 26-901-CC\n26-900-CC/X.Prueba/2026-12-01;Cambio de equipo de demostracion;proceso;moderado' },
   { codigo: '2202609020', version: 3, etapa: 'ENVASE', estado: 'Autorizado', planta: 'P1', fechaAutorizacion: '05/12/2026', codigoPorDefecto: '6000003412' },
   { codigo: '2202609021', version: 2, etapa: 'ACONDICIONADO', estado: 'Autorizado', planta: 'P1', fechaAutorizacion: '06/12/2026', codigoPorDefecto: '6000003412' },
   { codigo: '2202609021', version: 3, etapa: 'ACONDICIONADO', estado: 'Ingresado', planta: 'P1', codigoPorDefecto: '6000003412' },
   { codigo: '2202609030', version: 4, etapa: 'FABRICACIÓN', estado: 'Autorizado', planta: 'P2', fechaAutorizacion: '01/12/2026', codigoPorDefecto: '6000009999' },
   { codigo: '2202609031', version: 2, etapa: 'FABRICACIÓN', estado: 'Autorizado', planta: 'P2', fechaAutorizacion: '02/12/2026', codigoPorDefecto: '6000009999' },
+  { codigo: '2202609040', version: 5, etapa: 'ENVASE', estado: 'Suspendido', planta: 'P1', codigoPorDefecto: '5000001234', seccion: 'SEMISOLIDOS', observacion: 'SE SUSPENDE POR 26-902-CC' },
+  { codigo: '2202609041', version: 3, etapa: 'ACONDICIONADO', estado: 'Inactivo', planta: 'P1', codigoPorDefecto: '6000001235' },
+  { codigo: '2202609043', version: 6, etapa: 'FABRICACIÓN', estado: 'Autorizado', planta: 'P1', fechaAutorizacion: '07/12/2026', codigoPorDefecto: '5000001233', seccion: 'SEMISOLIDOS',
+    observacion: '20261207XX F1\n26-902-CC/X.Prueba/2026-12-02;Cambio de demostracion;proceso;menor' },
 ];
 
 const OPS = [

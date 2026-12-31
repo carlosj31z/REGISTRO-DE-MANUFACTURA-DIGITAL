@@ -5,16 +5,19 @@
 // del registro (4.4.11; 4.4.11.1 es un proceso menor).
 // Cada conversación se guarda en chatbot_conversaciones.mensajes = { paso, d, ctx } (ctx = último RMD consultado).
 import { sb, enc } from './supabase.js';
-import { registrarSolicitud, misSolicitudes } from './solicitudes.js';
+import { registrarSolicitud, registrarLote, misSolicitudes } from './solicitudes.js';
 import { entender, numerosDe, esProcesoMenor, ETAPAS, etapaDe } from './entender.js';
 import { responderPregunta, FAQ } from './saber.js';
 import { enviarWhatsApp } from './avisos.js';
+import { plano } from './texto.js';
 import * as D from './datos.js';
+import * as L from './lote.js';
 
-const HUELLA = 'guiado-5';
+const HUELLA = 'guiado-6';
 const VIDA_PASO_MS = 2 * 3600 * 1000; // una conversación a medias se olvida a las 2 h
 const VIDA_CTX_MS = 10 * 3600 * 1000; // el último RMD consultado se recuerda un turno (10 h)
 const LIMITE_HORA = Math.max(1, Number(process.env.CHATBOT_LIMITE_HORA) || 20);
+const LISTA_MAX = 30; // RMD que se listan a la vez
 // Opción n = n decimales (1 a 6); la 7 es «sin decimales». Así el número que se escribe coincide con la opción.
 const DECIMALES = [1, 2, 3, 4, 5, 6, 0];
 
@@ -40,11 +43,11 @@ const QUE = [
 ];
 
 const OPCIONES_MENU = [
+  ['buscar', 'Buscar un producto o RMD (su ficha completa, como en SAP)'],
+  ['plantilla', 'Pedir plantillas para Producción (una o varias)'],
+  ['pdf', 'Pedir el PDF del master'],
   ['habilitar', 'Habilitar un paso (que lo registre Producción o que se registre antes)'],
   ['decimales', 'Cambiar los decimales de un dato'],
-  ['plantilla', 'Pedir la plantilla para Producción'],
-  ['pdf', 'Pedir el PDF del master'],
-  ['estado', 'Ver el estado de un RMD (versión vigente y flujo de aprobación)'],
   ['consulta', 'Consulta o problema para el analista'],
   ['mis', 'Ver mis solicitudes'],
   ['faq', 'Preguntas frecuentes'],
@@ -54,10 +57,12 @@ const FAQ_MENU = FAQ.slice(0, 10);
 
 const AYUDA = [
   'Puedo hacer esto; escríbalo con sus palabras o elija una opción del menú:',
+  '- Explorar SAP al instante: el nombre de un producto («paracetamol envase»), un material, un lote, un código de RMD o un control de cambio («26-503-CC»). Le muestro sus RMD Autorizados, Ingresados y Suspendidos con su vigente, la versión en curso y su flujo, los controles de cambio, las órdenes próximas y su historial.',
+  '- Plantillas: «plantilla del lote L2611A, envase», una lista pegada con materiales y etapas, o «plantilla de <producto> en todas sus presentaciones en ENV y ACO».',
+  '- PDF del master: «PDF del material 6000003412, envase».',
   '- Habilitar un paso: «habilitar para Producción el 4.4.11 y 4.4.11.1 del lote 2100886, fabricación» o «que el 4.4.20 se registre desde el 4.4.15, orden 2100032380».',
   '- Decimales: «el 4.5.3 con 2 decimales, material 6000003412, envase».',
-  '- Estado y flujo de aprobación, al instante: «estado del material 6000003412» o «¿quién tiene el RMD 2202609013?».',
-  '- Plantilla o PDF del master: «plantilla del lote L2611A, envase».',
+  '- Órdenes que vienen: «próximas órdenes de envase».',
   '- Sus solicitudes: «mis solicitudes», «cancelar 12», «repetir 12».',
   '- Dudas: «¿qué pasos no llevan predecesor?», «¿qué es la vigente?».',
   'Si es sobre el mismo RMD de antes, no hace falta repetir el lote.',
@@ -78,7 +83,7 @@ function menu(quien, entrada = 'saludo') {
     ? `${saludoHora()}${nombre}. Le saluda el asistente de Documentación Técnica para los RMD. ¿En qué le puedo ayudar?`
     : entrada === 'otra' ? '¿Le puedo ayudar en algo más?' : '¿En qué le puedo ayudar?';
   return [inicio, ...OPCIONES_MENU.map((o, i) => `${i + 1}. ${o[1]}`), '',
-    'También puede escribirme lo que necesita, por ejemplo: «habilitar para Producción el 4.4.11 del lote 2100886, fabricación» o «estado del material 6000003412».'].join('\n');
+    'También puede escribirme lo que necesita: el nombre de un producto, «habilitar para Producción el 4.4.11 del lote 2100886, fabricación» o pegar una lista de materiales para pedir sus plantillas.'].join('\n');
 }
 
 const lista = (titulo, opciones, cero = 'Volver al menú') => [titulo, ...opciones.map((o, i) => `${i + 1}. ${o}`), `0. ${cero}`].join('\n');
@@ -111,18 +116,13 @@ function infoFamilia(r) {
   if (!r) return null;
   return {
     linaje: r.linaje, rmd: r.rmd, desc: r.desc, etapa: r.etapa, planta: r.planta, material: r.material,
-    vigente: r.vigente ? r.vigente.version : null, ultima: r.ultima ? r.ultima.version : null,
-    ultimaEstado: r.ultima ? r.ultima.estado : '',
+    vigente: r.vigente ? r.vigente.version : null, ingresada: r.ingresada ? r.ingresada.version : null,
+    suspendida: r.suspendida ? r.suspendida.version : null, ultima: r.ultima ? r.ultima.version : null,
+    ultimaEstado: r.ultima ? r.ultima.estado : '', etiqueta: r.chip ? r.chip.etiqueta : '', tono: r.chip ? r.chip.tono : '',
   };
 }
 
 const nombreRmd = (f) => `RMD ${f.rmd}${f.desc ? ` - ${f.desc}` : ''}`;
-function versionTexto(f) {
-  if (!f) return '';
-  if (f.vigente) return `vigente v${f.vigente}`;
-  return f.ultima ? `sin versión Autorizada; la última es la v${f.ultima} ${String(f.ultimaEstado || '').toLowerCase()}` : '';
-}
-
 /** Dónde está el RMD, en una línea («RMD 2202609013 - X, lote 2100886, FABRICACION»). */
 function donde(d) {
   const etapa = d.etapa ? `, ${d.etapa}` : '';
@@ -141,12 +141,16 @@ const ubicDeCtx = (c) => (c ? {
 
 // ---------------------------------------------------------------- cambios: grupos y resumen
 
-const CAMPOS_GRUPO = ['accion', 'que', 'nums', 'predNum', 'decimal'];
+const CAMPOS_GRUPO = ['accion', 'que', 'nums', 'nombres', 'predNum', 'decimal', 'unidad', 'paralelo'];
 const grupoActual = (d) => Object.fromEntries(CAMPOS_GRUPO.map((k) => [k, d[k]]));
-const gruposDe = (d) => [...(d.grupos || []), ...(d.nums && d.nums.length ? [grupoActual(d)] : [])];
+const porNombre = (g) => !(g.nums && g.nums.length) && Boolean(g.nombres && g.nombres.length);
+const tieneItems = (g) => Boolean(g.nums && g.nums.length) || porNombre(g);
+const gruposDe = (d) => [...(d.grupos || []), ...(tieneItems(d) ? [grupoActual(d)] : [])];
 
 function lineaGrupo(g) {
-  const pl = g.nums.length > 1, ns = unir(g.nums), quien = `${pl ? 'Pasos' : 'Paso'} ${ns}`;
+  const it = porNombre(g) ? g.nombres.map((n) => `«${n}»`) : g.nums;
+  const pl = it.length > 1, ns = unir(it);
+  const quien = `${porNombre(g) && g.accion === 'configurar_decimal' ? (pl ? 'Parámetros' : 'Parámetro') : pl ? 'Pasos' : 'Paso'} ${ns}`;
   if (g.accion === 'configurar_decimal') return `${quien}: ${g.decimal} decimales`;
   if (g.que === 'cc') return `${quien}: que ${pl ? 'los' : 'lo'} registre Producción (se quita la casilla Estado CC)`;
   if (g.que === 'sin') return `${quien}: sin predecesor`;
@@ -154,7 +158,7 @@ function lineaGrupo(g) {
 }
 
 function tituloGrupo(g) {
-  const ns = g.nums.join(', ');
+  const ns = porNombre(g) ? g.nombres.join(', ') : g.nums.join(', ');
   if (g.accion === 'configurar_decimal') return `Decimales ${ns}: ${g.decimal}`;
   if (g.que === 'cc') return `Habilitar para Producción ${ns}`;
   if (g.que === 'sin') return `Quitar predecesor ${ns}`;
@@ -162,7 +166,7 @@ function tituloGrupo(g) {
 }
 
 function cambiosDe(g) {
-  return g.nums.map((numero) => {
+  return (g.nums || []).map((numero) => {
     if (g.accion === 'configurar_decimal') return { accion: 'configurar_decimal', numero, decimal: g.decimal };
     if (g.que === 'cc') return { accion: 'quitar_cc', numero };
     if (g.que === 'sin') return { accion: 'cambiar_predecesor', numero, sin_predecesor: true };
@@ -172,8 +176,9 @@ function cambiosDe(g) {
 
 function resumen(d) {
   const gs = gruposDe(d);
+  const unid = gs.filter((g) => g.unidad).map((g) => `- Unidad de medida ${g.unidad}: la revisa el analista`);
   const enVersion = d.fam && !d.op ? (d.fam.vigente ? ` (vigente v${d.fam.vigente})` : d.fam.ultima ? ` (v${d.fam.ultima}, sin versión Autorizada)` : '') : '';
-  return [`${Donde(d)}${enVersion}`, ...gs.map((g) => `- ${lineaGrupo(g)}`)].join('\n');
+  return [`${Donde(d)}${enVersion}`, ...gs.map((g) => `- ${lineaGrupo(g)}`), ...unid].join('\n');
 }
 
 // ---------------------------------------------------------------- conversación guardada
@@ -225,11 +230,14 @@ async function textoMisSolicitudes(contacto) {
   return ['Sus últimas solicitudes:', ...lineas, ...(pie.length ? ['', ...pie] : [])].join('\n');
 }
 
-async function excedeLimite(quien) {
+async function excedeLimite(quien, varias = 0) {
   const desde = new Date(Date.now() - 3600 * 1000).toISOString();
-  const filas = await sb(`chatbot_solicitudes?contacto=eq.${enc(quien.contacto)}&creado=gte.${enc(desde)}&select=id`);
-  return (filas || []).length >= LIMITE_HORA;
+  const filas = await sb(`chatbot_solicitudes?contacto=eq.${enc(quien.contacto)}&creado=gte.${enc(desde)}&select=id,creado`) || [];
+  // Las que se piden juntas (una lista de plantillas) se guardan a la vez y cuentan como un pedido.
+  const pedidos = new Set(filas.map((f) => f.creado)).size;
+  return pedidos >= LIMITE_HORA || filas.length + varias > LIMITE_HORA + 4 * L.LOTE_MAX;
 }
+const AVISO_LIMITE = `Registró muchas solicitudes en la última hora (máximo ${LIMITE_HORA}). Espere unos minutos, por favor; si es urgente, escriba al analista de Documentación Técnica.`;
 
 function ubicacionInput(d) {
   const u = { op_lote: d.op || undefined, etapa: d.etapa || undefined, material: d.material || undefined, rmd: d.rmd || undefined };
@@ -240,15 +248,19 @@ function ubicacionInput(d) {
   return u;
 }
 
+const inputLectura = (d) => {
+  const T = LECTURAS[d.lectura];
+  return { tipo: T.tipo, prioridad: 'normal', resumen: `${T.titulo} - ${donde(d)}`, ...ubicacionInput(d), detalle: `${T.titulo} del ${donde(d)}.`, cambios: [{ accion: T.accion }] };
+};
+
 async function registrar(quien, d) {
   if (await excedeLimite(quien)) {
-    return { solicitud: null, texto: `Registró muchas solicitudes en la última hora (máximo ${LIMITE_HORA}). Espere unos minutos, por favor; si es urgente, escriba al analista de Documentación Técnica.\n\n0. Volver al menú` };
+    return { solicitud: null, texto: `${AVISO_LIMITE}\n\n0. Volver al menú` };
   }
   const u = ubicacionInput(d);
   let input;
   if (d.flujo === 'lectura') {
-    const L = LECTURAS[d.lectura];
-    input = { tipo: L.tipo, prioridad: 'normal', resumen: `${L.titulo} - ${donde(d)}`, ...u, detalle: `${L.titulo} del ${donde(d)}.`, cambios: [{ accion: L.accion }] };
+    input = inputLectura(d);
   } else if (d.flujo === 'consulta') {
     const [titulo, tipo, prioridad] = TEMAS[(d.tema || 4) - 1];
     input = {
@@ -257,12 +269,24 @@ async function registrar(quien, d) {
     };
   } else {
     const gs = gruposDe(d);
+    // Un paso pedido por el nombre del parámetro (sin su número) lo ubica el analista: todo el pedido va a su bandeja.
     input = {
       tipo: 'cambio', prioridad: d.op ? 'alta' : 'normal', resumen: gs.map(tituloGrupo).join(' · '),
-      ...u, detalle: resumen(d), cambios: gs.flatMap(cambiosDe),
+      ...u, detalle: resumen(d), cambios: gs.some(porNombre) ? [] : gs.flatMap(cambiosDe),
     };
   }
-  const { solicitud } = await registrarSolicitud(input, quien, `Bot guiado: ${JSON.stringify({ ...d, opcFam: undefined, opcProd: undefined })}`);
+  const conv = `Bot guiado: ${JSON.stringify({ ...d, opcFam: undefined, opcProd: undefined, l: undefined, lp: undefined })}`;
+  const { solicitud } = await registrarSolicitud(input, quien, conv);
+  // La unidad de medida no la cambia el ejecutor: va aparte al analista.
+  const unidades = d.flujo === 'cambio' ? gruposDe(d).filter((g) => g.unidad) : [];
+  let extra = null;
+  if (unidades.length && solicitud.automatica) {
+    const it = (g) => (porNombre(g) ? g.nombres.map((n) => `«${n}»`) : g.nums).join(', ');
+    extra = (await registrarSolicitud({
+      tipo: 'cambio', prioridad: input.prioridad, resumen: unidades.map((g) => `Unidad ${g.unidad} en ${it(g)}`).join(' · '),
+      ...u, detalle: `${Donde(d)}\n${unidades.map((g) => `- Unidad de medida ${g.unidad} en ${it(g)}`).join('\n')}`, cambios: [],
+    }, quien, conv)).solicitud;
+  }
   const rmdTxt = d.fam ? ` para el ${nombreRmd(d.fam)}` : '';
   let sigue;
   if (d.flujo === 'lectura' && solicitud.estado === 'lista') {
@@ -278,7 +302,8 @@ async function registrar(quien, d) {
   } else {
     sigue = 'El analista de Documentación Técnica la revisará y le responderá por aquí.';
   }
-  return { solicitud, texto: `Gracias. Registré su solicitud #${solicitud.id}${rmdTxt}. ${sigue}\n\n0. Volver al menú` };
+  if (extra) sigue += ` La unidad de medida la revisa el analista (solicitud #${extra.id}).`;
+  return { solicitud, extra, texto: `Gracias. Registré su solicitud #${solicitud.id}${rmdTxt}. ${sigue}\n\n0. Volver al menú` };
 }
 
 async function cancelarSolicitud(quien, id) {
@@ -304,7 +329,7 @@ async function repetirSolicitud(quien, id) {
     return { texto: `La solicitud #${id} es un cambio o una consulta: para repetirla, pídala de nuevo indicando el paso (así revisamos que siga siendo necesaria).` };
   }
   if (['nueva', 'lista', 'ejecutando'].includes(s.estado)) return { texto: `La solicitud #${id} todavía está en curso (${etiquetaEstado(s)}). Le aviso apenas termine.` };
-  if (await excedeLimite(quien)) return { texto: `Registró muchas solicitudes en la última hora (máximo ${LIMITE_HORA}). Espere unos minutos, por favor.` };
+  if (await excedeLimite(quien)) return { texto: AVISO_LIMITE };
   const input = {
     tipo: s.tipo, prioridad: s.prioridad, resumen: s.resumen, rmd: s.rmd, material: s.material, producto: s.producto, etapa: s.etapa,
     planta: s.planta, op_lote: s.op_lote, detalle: `Repite la solicitud #${id}. ${s.detalle || ''}`.trim(), cambios: s.cambios,
@@ -316,15 +341,9 @@ async function repetirSolicitud(quien, id) {
 
 // ---------------------------------------------------------------- datos de SAP (Status RMD)
 
-const PATRON_REA = /^(REAC?(?=[\s\-(.,]|$)|REACONDICIONAD)/;
-const esRea = (f) => PATRON_REA.test(String(f.desc || '').toUpperCase());
-/** Quita los másters de reacondicionado (agrupan muchos productos) si hay otros, y los que solo tienen versiones canceladas. */
-function depurar(fams) {
-  let f = fams.filter(Boolean);
-  if (f.some((x) => !x.soloCanceladas)) f = f.filter((x) => !x.soloCanceladas);
-  if (f.some((x) => !esRea(x))) f = f.filter((x) => !esRea(x));
-  return f;
-}
+/** Solo los RMD que se muestran, sin los másters de reacondicionado (agrupan muchos productos) si hay otros. */
+const depurar = (fams) => D.sinRea(fams.filter((x) => x && x.visible && x.rmd));
+const sinPunto = (t) => String(t || '').replace(/^Datos de SAP /, '').replace(/\.$/, '');
 
 /**
  * Con los datos de SAP: completa la etapa cuando no hay duda, ubica el RMD (su descripción y versión) y prepara las
@@ -336,23 +355,24 @@ async function resolver(o) {
   const ix = await datos();
   if (!ix) return { d: o, notas };
   const d = { ...o };
-  delete d.fam; delete d.opcFam; delete d.opcEtapas;
+  delete d.fam; delete d.opcFam; delete d.opcEtapas; delete d.oculto;
   const fijarFam = (r, { conRmd = true } = {}) => {
     d.fam = infoFamilia(r);
     if (conRmd && r.rmd) d.rmd = r.rmd;
     if (!d.etapa) d.etapa = r.etapa;
   };
   if (o.rmd && !o.op && !o.material) {
-    const fams = depurar(D.ubicar(ix, { rmd: o.rmd }).familias);
+    const u = D.ubicar(ix, { rmd: o.rmd }), fams = depurar(u.familias);
     if (!fams.length) {
-      notas.push(`No encuentro el RMD ${o.rmd} en los datos de SAP (${D.textoFrescura(ix).replace(/^Datos de SAP /, '').replace(/\.$/, '')}).`);
+      notas.push(u.ocultas.length ? L.motivoOculto(u.ocultas[0]) : `No encuentro el RMD ${o.rmd} en los datos de SAP (${sinPunto(D.textoFrescura(ix))}).`);
+      d.oculto = true;
       d.rmd = '';
     } else if (fams.length === 1) {
       if (d.etapa && d.etapa !== fams[0].etapa) notas.push(`El RMD ${o.rmd} es de ${fams[0].etapa}; sigo con esa etapa.`);
       d.etapa = fams[0].etapa;
       fijarFam(fams[0]);
     } else {
-      d.opcFam = fams.slice(0, 6).map(infoFamilia);
+      d.opcFam = fams.slice(0, 12).map(infoFamilia);
     }
   } else if (o.op) {
     // Un lote puede tener una orden por etapa: se usa la orden de la etapa indicada (o la única que haya).
@@ -383,8 +403,13 @@ async function resolver(o) {
     const etapas = D.etapasDeMaterial(ix, o.material);
     const descs = new Set(depurar(D.ubicar(ix, { material: o.material }).familias).map((f) => f.desc));
     const desc = descs.size === 1 ? [...descs][0] : '';
-    if (!etapas.length) {
-      notas.push(`No encuentro el material ${o.material} en los datos de SAP (${D.textoFrescura(ix).replace(/^Datos de SAP /, '').replace(/\.$/, '')}); lo busco directamente en SAP.`);
+    const ocultas = etapas.length ? [] : D.ubicar(ix, { material: o.material }).ocultas;
+    if (ocultas.length) {
+      notas.push(L.motivoOculto(ocultas[0]));
+      d.oculto = true;
+      d.material = '';
+    } else if (!etapas.length) {
+      notas.push(`No encuentro el material ${o.material} en los datos de SAP (${sinPunto(D.textoFrescura(ix))}); lo busco directamente en SAP.`);
     } else if (d.etapa && !etapas.includes(d.etapa)) {
       notas.push(`El material ${o.material}${desc ? ` (${desc})` : ''} no tiene RMD de ${d.etapa}; tiene de: ${etapas.join(', ')}.`);
       d.etapa = '';
@@ -396,7 +421,7 @@ async function resolver(o) {
     if (d.etapa && etapas.length) {
       const fams = depurar(D.ubicar(ix, { material: o.material, etapa: d.etapa }).familias);
       if (fams.length === 1) fijarFam(fams[0]);
-      else if (fams.length > 1 && !(o.rmd && fams.some((f) => f.rmd === o.rmd))) d.opcFam = fams.slice(0, 6).map(infoFamilia);
+      else if (fams.length > 1 && !(o.rmd && fams.some((f) => f.rmd === o.rmd))) d.opcFam = fams.slice(0, 12).map(infoFamilia);
       else if (fams.length > 1) fijarFam(fams.find((f) => f.rmd === o.rmd));
     }
   }
@@ -416,22 +441,36 @@ async function estadoAlInstante(o, { enfoque = '' } = {}) {
   fams = depurar(fams);
   if (!fams.length) return null;
   fams.sort((a, b) => D.ETAPAS.indexOf(a.etapa) - D.ETAPAS.indexOf(b.etapa));
-  const tarjetas = fams.slice(0, 5).map((f) => {
+  const tarjetas = fams.slice(0, 3).map((f) => {
     const t = D.textoEstado(f);
     if (enfoque === 'flujo' && !f.ingresada) t.tarjeta.filas.push(['Flujo', 'no tiene una versión en el flujo de aprobación']);
     return t;
   });
   const intro = o.opInfo ? `Lote ${o.opInfo.lote || o.op}: orden ${o.opInfo.orden}${o.opInfo.inicio ? `, inicia el ${D.fmtFecha(new Date(o.opInfo.inicio))}` : ''}.` : '';
-  return { fams, tarjetas, intro, frescura: D.textoFrescura(ix), mas: fams.length > 5 ? fams.length - 5 : 0 };
+  return { ix, fams, tarjetas, intro, frescura: D.textoFrescura(ix) };
 }
 
-/** Búsqueda por el nombre del producto. */
-async function buscarPorNombre(texto, etapa) {
+/** Todo lo que hay de un producto por su nombre; si en las etapas pedidas no hay nada, lo que tenga en las demás. */
+async function buscarPorNombre(texto, etapas = []) {
   const ix = await datos();
   if (!ix) return null;
-  const r = D.buscarProducto(ix, texto, { etapa, limite: 6 });
-  return r.map((x) => infoFamilia(D.resumenFamilia(ix, x.linaje))).filter(Boolean);
+  const limpiar = (r) => { const f = depurar(r.familias); return { ...r, familias: f, total: f.length === r.familias.length ? r.total : f.length }; };
+  const filtrado = etapas.length ? limpiar(D.explorar(ix, texto, { etapas, limite: 200 })) : null;
+  if (filtrado && filtrado.total) return { ix, ...filtrado };
+  const todo = limpiar(D.explorar(ix, texto, { limite: 200 }));
+  return { ix, ...todo, sinEtapa: Boolean(filtrado && todo.total) };
 }
+
+// Palabras de un pedido que no son parte del nombre del producto («muéstrame qué rmd hay de …», «necesito la plantilla de …»).
+const RE_NO_NOMBRE = /\b(busc\w*|busq\w*|ficha|explorar|ver|muestr\w*|mostrar\w*|dame|deme|denme|quier\w*|necesit\w*|solicit\w*|requier\w*|informacion|info|datos|estado|estatus|status|flujo|aprobacion|vigentes?|ultim[ao]s?|version(es)?|autorizad\w*|ingresad\w*|suspendid\w*|plantillas?|borrador(es)?|pdf|master|maestro|que|cual(es)?|hay|tien\w*|exist\w*|es|son|esta|estan|quien|para|produccion|por|favor|mi|me|se|con|sobre|hola|buen[oa]s?|dias?|tardes|noches|pued\w*|podr\w*|pasa\w*|envi\w*|habilit\w*|pasos?|decimal\w*|cambi\w*|configur\w*|registr\w*|desde|orden(es)?|proxim[ao]s?|siguientes?|lotes?|numero|item|items|punto|puntos|actualizar|rmd|rmds|como|donde|cuando|cuantos|cuantas|si|no|un|una|uno|otro|otra|todo|toda|gracias|urgente|jefe|gerente|unidad)\b/g;
+const nombreConsulta = (t) => L.nombreDe(plano(t).replace(/(?<![\w.])\d+(\.\d+)+(?![\w.])/g, ' ').replace(RE_NO_NOMBRE, ' '));
+const pareceNombre = (n) => /[a-zñ]{4,}/.test(n) && n.split(' ').length <= 9;
+/** Nombre del producto sin la dosis ni la presentación: para ver todos sus RMD. */
+const nombreBase = (desc) => {
+  const w = plano(desc).replace(/[^a-z0-9ñ% ]+/g, ' ').split(' ').filter(Boolean);
+  const i = w.findIndex((x) => /\d/.test(x) || /^(x|tab|cap|jbe|jbo|crm|ung|sol|sus|iny|amp|gel|pvo|sob|got|ovu|sup|grn|granel)$/.test(x));
+  return (i > 0 ? w.slice(0, i) : w.slice(0, 2)).join(' ');
+};
 
 /** Números sin etiqueta: con los datos se sabe si son un RMD, una orden o lote, o un material. */
 async function clasificar(sueltos) {
@@ -451,9 +490,11 @@ async function clasificar(sueltos) {
 const PREGUNTA = {
   material: 'Por favor, escriba el código del material (el de la OP o del producto) o el nombre del producto.',
   opNumero: 'Por favor, escriba el número de lote (o el número de la orden).',
-  numeros: 'Escriba el número del paso tal como aparece en el registro, por ejemplo 4.4.11. Si son varios, sepárelos con comas: 4.4.11, 4.4.11.1',
+  buscar: 'Escriba el nombre del producto, un código de RMD, un material, un lote u orden, o un control de cambio (por ejemplo 26-503-CC).',
+  numeros: 'Escriba el número del paso tal como aparece en el registro, por ejemplo 4.4.11. Si son varios, sepárelos con comas: 4.4.11, 4.4.11.1. Si no lo tiene, escriba el nombre del parámetro y lo ubica el analista.',
   que: (ns) => lista(`¿Qué necesita en ${ns.length > 1 ? 'esos pasos' : 'ese paso'} (${unir(ns)})?`, QUE.map((q) => q[1])),
   predNum: 'Escriba el número del paso desde el que debe poder registrarse, por ejemplo 4.4.5.',
+  predParalelo: 'Para que se registren en paralelo, deben depender del mismo paso anterior. ¿Cuál es? Escriba su número, por ejemplo 4.4.5.',
   decimales: lista('¿Cuántos decimales necesita?', DECIMALES.map((n) => (n === 0 ? 'Sin decimales (0)' : n === 1 ? '1 decimal' : `${n} decimales`))),
   tema: lista('¿Qué tipo de consulta es?', TEMAS.map((t) => t[0])),
   opConsulta: lista('¿Sobre qué es la consulta?', ['Un lote u orden en proceso', 'Un producto (le doy el código del material)', 'No es sobre un RMD en particular']),
@@ -490,17 +531,69 @@ function siguientePaso(d, ctx) {
   if (d.opcFam) return ['elegirFamilia', lista('Encontré varios RMD con esos datos. ¿Cuál es?', d.opcFam.map(textoOpcionFamilia))];
   if (!d.etapa) return ['etapa', lista('¿De qué etapa es el RMD?', d.opcEtapas || ETAPAS)];
   if (d.flujo === 'lectura') return ['registrar', ''];
-  if (!d.nums || !d.nums.length) return ['numeros', PREGUNTA.numeros];
+  if (!tieneItems(d)) return ['numeros', PREGUNTA.numeros];
   if (d.accion === 'configurar_decimal') return d.decimal == null ? ['decimales', PREGUNTA.decimales] : ['confirmar', ''];
-  if (!d.que) return ['que', PREGUNTA.que(d.nums)];
-  if (d.que === 'pred' && !d.predNum) return ['predNum', PREGUNTA.predNum];
+  if (!d.que) return ['que', PREGUNTA.que(itemsDe(d))];
+  if (d.que === 'pred' && !d.predNum) return ['predNum', d.paralelo ? PREGUNTA.predParalelo : PREGUNTA.predNum];
   return ['confirmar', ''];
 }
 
-function textoOpcionFamilia(f) {
-  const v = f.vigente ? `vigente v${f.vigente}` : f.ultima ? `v${f.ultima} ${String(f.ultimaEstado || '').toLowerCase()}` : '';
-  return `${nombreRmd(f)} (${[f.etapa, f.planta && `Planta ${f.planta}`, v].filter(Boolean).join(', ')})`;
+const textoOpcionFamilia = (f) => `${nombreRmd(f)} (${[f.etapa, f.planta && `Planta ${f.planta}`, f.etiqueta].filter(Boolean).join(', ')})`;
+const itemsDe = (d) => (porNombre(d) ? d.nombres.map((n) => `«${n}»`) : d.nums || []);
+
+// ---------------------------------------------------------------- listas y fichas
+
+const SITUACION = { pendiente: ['Pendiente', 'alerta'], curso: ['Se aplica en la versión en curso', 'curso'], aplicado: ['Aplicado en la vigente', 'ok'] };
+const ORDEN_SITUACION = Object.keys(SITUACION);
+
+/** Filas numeradas en grupos: en texto (WhatsApp) y en un bloque para el chat web. grupos: [{ titulo, items: [{ n?, titulo, detalle, etiqueta, tono }] }]. */
+function presentarGrupos(grupos) {
+  const g = grupos.filter((x) => x.items.length);
+  const texto = g.map((x) => [x.titulo, ...x.items.map((it) => `${it.n ? `${it.n}. ` : '- '}${it.titulo}${it.etiqueta ? ` · ${it.etiqueta}` : ''}${it.detalle ? `\n   ${it.detalle}` : ''}`)].join('\n')).join('\n\n');
+  return { texto, bloque: { tipo: 'lista', grupos: g } };
 }
+
+/** Los RMD de una lista por etapa, o por situación del control de cambio. */
+function gruposDeFamilias(fams) {
+  const grupos = [];
+  fams.forEach((f, i) => {
+    const titulo = f.situacion ? (SITUACION[f.situacion.clave] || ['Otros'])[0] : f.etapa || 'SIN ETAPA';
+    let g = grupos.find((x) => x.titulo === titulo);
+    if (!g) grupos.push((g = { titulo, items: [] }));
+    const fila = D.filaLista(f);
+    if (f.situacion) Object.assign(fila, { detalle: `${f.etapa} · ${fila.detalle}`, etiqueta: f.situacion.texto, tono: (SITUACION[f.situacion.clave] || [])[1] || 'tenue' });
+    g.items.push({ n: i + 1, ...fila });
+  });
+  return grupos;
+}
+
+function cuentasTexto(c, total) {
+  const p = [];
+  if (c.vigentes) p.push(`${c.vigentes} con versión vigente`);
+  if (c.enCurso) p.push(`${c.enCurso} con una versión en curso`);
+  if (c.suspendidos) p.push(`${c.suspendidos} ${c.suspendidos === 1 ? 'suspendido' : 'suspendidos'}`);
+  return `${total} RMD${p.length ? `: ${unir(p)}` : ''}`;
+}
+
+// Lo que se puede hacer desde la ficha de un RMD.
+const ACCION = {
+  plantilla: 'Pedir su plantilla para Producción', pdf: 'Pedir su PDF del master', habilitar: 'Habilitar un paso',
+  decimales: 'Cambiar los decimales de un dato', sap: 'Confirmarlo en SAP ahora (toma 2 a 3 minutos)', consulta: 'Consultarlo con el analista',
+  lista: 'Volver a la lista',
+};
+function accionesFicha(ix, r, volver) {
+  const a = r.vigente || r.ingresada ? ['plantilla', 'pdf', 'habilitar', 'decimales'].map((k) => [k, ACCION[k]]) : [];
+  if (volver) a.push(['lista', ACCION.lista]);
+  else {
+    const base = nombreBase(r.desc);
+    const otros = pareceNombre(base) ? D.explorar(ix, base, { limite: 200 }) : null;
+    if (otros && otros.exacto && otros.total > 1) a.push(['presentaciones', `Ver los ${otros.total} RMD de ${base.toUpperCase()}`]);
+  }
+  a.push(['sap', ACCION.sap]);
+  if (!r.vigente && !r.ingresada) a.push(['consulta', ACCION.consulta]);
+  return a;
+}
+const ACCIONES_VARIOS = ['plantilla', 'pdf', 'habilitar', 'decimales', 'sap'].map((k) => [k, ACCION[k]]);
 
 /** Reglas del registro: un proceso menor no tiene predecesor; el predecesor va antes y en la misma lista. */
 function validar(o) {
@@ -551,14 +644,52 @@ function absorber(d, x, { soloUbicacion = false } = {}) {
   if (o.flujo === 'cambio') {
     if (x.numeros && x.numeros.length) {
       o.nums = RE_TAMBIEN.test(x.corregido || '') && o.nums ? [...new Set([...o.nums, ...x.numeros])] : x.numeros;
+      o.nombres = undefined;
+    } else if (x.parametros && x.parametros.length && !(o.nums && o.nums.length)) {
+      o.nombres = x.parametros;
     }
+    if (x.unidad) o.unidad = x.unidad;
     if (o.accion === 'habilitar') {
       if (x.que) o.que = x.que;
       if (x.predNum) { o.predNum = x.predNum; if (!x.que || x.que === 'pred') o.que = 'pred'; }
+      if (x.paralelo) { o.paralelo = true; if (!o.que) o.que = 'pred'; }
     }
     if (o.accion === 'configurar_decimal' && x.decimal != null) o.decimal = x.decimal;
   }
   return o;
+}
+
+// Con estas intenciones, un control de cambio escrito es lo que se busca («¿ya está aplicado el 26-503-CC?»).
+const CON_CC = ['estado', 'explorar', 'flujo'];
+
+/** Por qué no se puede preparar o cambiar el RMD elegido: '' si se puede. */
+function motivoSinVersion(o) {
+  const f = o.fam;
+  if (!f || f.vigente || o.flujo === 'consulta' || (o.flujo === 'lectura' && (o.lectura === 'estado' || f.ingresada))) return '';
+  if (!f.ingresada) return 'suspendido';
+  return o.op ? '' : 'necesitaLote'; // sin vigente, el cambio va en la versión que usa la OP
+}
+
+const textoEnCurso = (o) => {
+  const f = o.fam;
+  return lista(`El ${nombreRmd(f)} tiene la v${f.ingresada} en curso (${f.etiqueta}). Mientras esa versión no se autorice, Documentación Técnica no envía la plantilla: los cambios que proponga sobre ${f.vigente ? `la vigente v${f.vigente}` : 'ella'} no se verían en la que ya se está revisando. ¿Qué desea hacer?`,
+    [`Pedir igual la plantilla de ${f.vigente ? `la vigente v${f.vigente}` : `la v${f.ingresada}`}`, 'Consultarlo con el analista']);
+};
+const textoSinVersion = (o, otros = 0) => {
+  const f = o.fam;
+  if (motivoSinVersion(o) === 'necesitaLote') {
+    return lista(`El ${nombreRmd(f)} aún no tiene una versión Autorizada. Para cambiar la v${f.ingresada} Ingresada necesito el lote de la OP que la usa.`, ['Indicar el lote u orden', 'Consultarlo con el analista']);
+  }
+  const que = o.flujo === 'cambio' ? 'hacer el cambio' : `preparar ${o.lectura === 'pdf' ? 'el PDF' : 'la plantilla'}`;
+  return lista(`El ${nombreRmd(f)} está Suspendido desde la v${f.suspendida} y no tiene una versión Autorizada ni Ingresada: no hay de dónde ${que}.`,
+    ['Consultarlo con el analista', ...(otros > 1 ? [`Ver los ${otros} RMD del producto`] : [])]);
+};
+/** Cuántos RMD tiene el producto (todas sus etapas y presentaciones). */
+async function otrosDelProducto(f) {
+  const ix = await datos();
+  const base = nombreBase(f && f.desc);
+  const r = ix && pareceNombre(base) ? D.explorar(ix, base, { limite: 200 }) : null;
+  return r && r.exacto ? r.total : 0;
 }
 
 const cambioUbicacion = (a, b) => claveUbic(a) !== claveUbic(b);
@@ -580,34 +711,134 @@ export async function atender(quien, texto) {
     await guardar(quien.contacto, { paso: nuevoPaso, d: datosNuevos, ctx: c });
     const r = { texto: salida, solicitudes: solicitudes.filter(Boolean) };
     if (extra.bloques) r.bloques = extra.bloques;
+    if (extra.grupo) r.grupo = extra.grupo;
     return r;
   };
 
   // Registra y vuelve al menú, recordando el RMD.
   const registrarYCerrar = async (datosReg, pre = '') => {
     const r = await registrar(quien, datosReg);
-    return responder('menu', `${pre ? `${pre}\n\n` : ''}${r.texto}`, {}, [r.solicitud], { ctx: ctxDe(datosReg) || ctx });
+    return responder('menu', `${pre ? `${pre}\n\n` : ''}${r.texto}`, {}, [r.solicitud, r.extra], { ctx: ctxDe(datosReg) || ctx });
   };
 
-  // Responde el estado al instante (con tarjetas) y deja opciones para seguir con ese RMD.
-  const responderEstado = async (o, inst, pre = '') => {
+  // La ficha de uno o hasta tres RMD (con tarjetas) y lo que se puede hacer con ellos; más de tres se listan.
+  const responderEstado = async (o, inst, pre = '', { volver = null } = {}) => {
+    if (inst.fams.length > 3) return responderLista(inst.fams, { titulo: [pre, inst.intro, cuentasTexto(D.cuentasDe(inst.fams), inst.fams.length)].filter(Boolean).join('\n') });
     const unico = inst.fams.length === 1 ? inst.fams[0] : null;
-    const base = unico ? { ...o, etapa: unico.etapa, fam: infoFamilia(unico), rmd: o.op ? o.rmd : unico.rmd, resuelto: undefined } : o;
+    const base = unico ? { ...o, etapa: unico.etapa, fam: infoFamilia(unico), rmd: o.op ? o.rmd : unico.rmd, resuelto: undefined, opcFam: undefined } : { ...o, opcFam: undefined };
     if (unico) base.resuelto = claveUbic(base);
     else if (!o.etapa) base.opcEtapas = inst.fams.map((f) => f.etapa).filter((e, i, a) => a.indexOf(e) === i);
-    const opciones = ['Pedir su plantilla para Producción', 'Pedir su PDF del master', 'Habilitar un paso', 'Cambiar los decimales de un dato', 'Confirmarlo en SAP ahora (toma 2 a 3 minutos)'];
-    const pie = [inst.mas ? `Hay ${inst.mas} RMD más; indique la etapa para ver uno en particular.` : '', inst.frescura].filter(Boolean).join(' ');
-    const cola = lista(unico ? '¿Necesita algo más de este RMD? También puede escribirlo, por ejemplo «habilitar el 4.4.11 para Producción».' : '¿Necesita algo de alguno? Escríbalo con la etapa, por ejemplo «plantilla de envase».', opciones);
+    base.opcTras = unico ? accionesFicha(inst.ix, unico, volver) : ACCIONES_VARIOS;
+    if (volver) base.volver = volver;
+    const cola = lista(unico ? '¿Necesita algo más de este RMD? También puede escribirlo, por ejemplo «habilitar el 4.4.11 para Producción».' : '¿Necesita algo de alguno? Escríbalo con la etapa, por ejemplo «plantilla de envase».', base.opcTras.map((a) => a[1]));
     const textoTarjetas = inst.tarjetas.map((tt) => tt.texto).join('\n\n');
     const cabeza = [pre, inst.intro].filter(Boolean).join('\n\n');
-    const texto2 = [cabeza, textoTarjetas, pie, cola].filter(Boolean).join('\n\n');
+    const texto2 = [cabeza, textoTarjetas, inst.frescura, cola].filter(Boolean).join('\n\n');
     const bloques = [
       ...(cabeza ? [{ tipo: 'texto', texto: cabeza }] : []),
       ...inst.tarjetas.map((tt) => ({ tipo: 'tarjeta', ...tt.tarjeta })),
-      ...(pie ? [{ tipo: 'nota', texto: pie }] : []),
+      ...(inst.frescura ? [{ tipo: 'nota', texto: inst.frescura }] : []),
       { tipo: 'texto', texto: cola },
     ];
     return responder('trasEstado', texto2, base, [], { bloques, ctx: unico ? ctxDe(base) || ctx : ctx });
+  };
+
+  // Una lista de RMD (un producto, un control de cambio, las órdenes que vienen): cada uno se abre con su número y, si varios
+  // pueden enviar su plantilla, se ofrece pedirlas juntas.
+  const responderLista = async (fams, { titulo = '', notas = [], pie = '', total = fams.length, origen = null, conLote = true, grupos = null } = {}) => {
+    const vista = fams.slice(0, LISTA_MAX);
+    const { texto: filas, bloque } = presentarGrupos(grupos || gruposDeFamilias(vista));
+    const listas = conLote ? L.clasificar(fams, 'plantilla').listas : [];
+    const opciones = listas.length >= 2 ? [`Pedir la plantilla de ${listas.length === fams.length ? `los ${listas.length}` : `los ${listas.length} que se pueden enviar`}`] : [];
+    const cola = [`Escriba el número para ver su ficha completa${opciones.length ? ' o elija:' : '.'}`,
+      ...opciones.map((o, i) => `${vista.length + i + 1}. ${o}`), '0. Volver al menú'].join('\n');
+    const cabeza = [...notas, titulo].filter(Boolean).join('\n');
+    const ix = await datos();
+    const nota = [total > vista.length ? `Se muestran ${vista.length} de ${total}: escriba más del nombre o la etapa para acotar.` : '', pie, D.textoFrescura(ix)].filter(Boolean).join(' ');
+    const l = vista.map((r) => r.linaje);
+    return responder('explorar', [cabeza, filas, nota, cola].filter(Boolean).join('\n\n'), { l, lp: listas.map((r) => r.linaje), origen: origen || { tipo: 'lista', l } }, [], {
+      bloques: [...(cabeza ? [{ tipo: 'texto', texto: cabeza }] : []), bloque, ...(nota ? [{ tipo: 'nota', texto: nota }] : []), { tipo: 'texto', texto: cola }],
+    });
+  };
+
+  // La ficha de un RMD de una lista, con la opción de volver a ella.
+  const verFicha = async (linaje, { volver = null, pre = '' } = {}) => {
+    const ix = await datos();
+    const r = ix && D.resumenFamilia(ix, linaje);
+    if (!r || !r.visible) return responder('menu', 'Ese RMD ya no aparece en los datos de SAP.\n\n0. Volver al menú', {});
+    const f = infoFamilia(r);
+    const o = { fam: f, rmd: f.rmd, etapa: f.etapa, material: f.material };
+    o.resuelto = claveUbic(o);
+    const inst = await estadoAlInstante(o);
+    return inst ? responderEstado(o, inst, pre, { volver }) : responder('menu', '0. Volver al menú', {});
+  };
+
+  // Todo lo que hay de un producto, por su nombre.
+  const explorarTexto = async (texto, { etapas = [] } = {}) => {
+    const r = await buscarPorNombre(texto, etapas);
+    if (!r) return responder('menu', 'Ahora no tengo los datos de SAP para buscar por nombre. Escríbame el código de RMD, el material o el lote, por favor.\n\n0. Volver al menú', {});
+    if (!r.total) return responder('buscar', `No encontré RMD Autorizados, Ingresados ni Suspendidos con «${texto}». Pruebe con otra palabra del nombre, el material o el código de RMD.\n\n0. Volver al menú`, {});
+    const notas = [
+      ...(r.exacto ? [] : [`No encontré «${texto}» tal cual; lo más parecido es:`]),
+      ...(r.sinEtapa ? [`No tiene RMD de ${etapas.join(' ni ')}; tiene:`] : []),
+    ];
+    if (r.total === 1) return verFicha(r.familias[0].linaje, { pre: notas.join('\n') });
+    return responderLista(r.familias, {
+      titulo: `${r.exacto ? texto.toUpperCase() : 'Resultados'}: ${cuentasTexto(D.cuentasDe(r.familias), r.total)}`, notas, total: r.total,
+      origen: { tipo: 'nombre', q: texto, etapas },
+    });
+  };
+
+  // Los RMD que nombran un control de cambio en sus Observaciones: pendientes, en curso y aplicados.
+  const responderCc = async (codigo) => {
+    const ix = await datos();
+    if (!ix) return responder('menu', `Ahora no tengo los datos de SAP para buscar el ${codigo}. Intente en unos minutos, por favor.\n\n0. Volver al menú`, {});
+    const fams = D.buscarCc(ix, codigo).sort((a, b) => ORDEN_SITUACION.indexOf(a.situacion.clave) - ORDEN_SITUACION.indexOf(b.situacion.clave));
+    if (!fams.length) {
+      return responder('buscar', `Ningún RMD Autorizado, Ingresado o Suspendido nombra el ${codigo} en sus Observaciones (${sinPunto(D.textoFrescura(ix))}).\n\n0. Volver al menú`, {});
+    }
+    const cuenta = ORDEN_SITUACION.map((c) => [fams.filter((f) => f.situacion.clave === c).length, c]).filter((c) => c[0]);
+    const palabras = { pendiente: 'pendiente en', curso: 'en curso en', aplicado: 'aplicado en' };
+    return responderLista(fams, { titulo: `${codigo}: ${unir(cuenta.map(([n, c]) => `${palabras[c]} ${n}`))} RMD.`, conLote: false, origen: { tipo: 'cc', codigo } });
+  };
+
+  // Las órdenes de los próximos días, por fecha, con el RMD de cada una: qué viene y qué aún no tiene un RMD vigente.
+  const responderOrdenes = async ({ etapas = [], texto = '' } = {}) => {
+    const ix = await datos();
+    if (!ix || !ix.porOrden.size) return responder('menu', 'Ahora no tengo las órdenes de producción cargadas. Escríbame el número de lote u orden, por favor.\n\n0. Volver al menú', {});
+    const r = D.proximasOrdenes(ix, { etapas, texto, limite: LISTA_MAX });
+    const de = [texto && texto.toUpperCase(), etapas.length && unir(etapas)].filter(Boolean).join(' en ');
+    if (!r.total) return responder('buscar', `No hay órdenes próximas${de ? ` de ${de}` : ''} en los datos de SAP.\n\n0. Volver al menú`, {});
+    const grupos = [], l = [];
+    for (const { op, fams, etapas: et } of r.ordenes) {
+      const dia = op.inicio ? op.inicio.toLocaleDateString('es-PE', { timeZone: 'America/Lima', weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }) : 'Sin fecha';
+      const titulo = dia.replace(/^./, (c) => c.toUpperCase());
+      let g = grupos.at(-1);
+      if (!g || g.titulo !== titulo) grupos.push((g = { titulo, items: [] }));
+      const f = fams.length === 1 ? fams[0] : fams.find((x2) => x2.vigente) || fams[0] || null;
+      const sin = !fams.some((x2) => x2.vigente);
+      if (f) l.push(f.linaje);
+      g.items.push({
+        ...(f ? { n: l.length } : {}), titulo: (f && f.desc) || op.desc || op.material,
+        detalle: [`Orden ${op.orden}`, op.lote && op.lote !== op.orden && `lote ${op.lote}`, et.join(' y ')].filter(Boolean).join(' · '),
+        etiqueta: sin ? 'Sin RMD vigente' : fams.length === 1 ? f.chip.etiqueta : `${fams.length} etapas`, tono: sin ? 'alerta' : fams.length === 1 ? f.chip.tono : 'ok',
+      });
+    }
+    const fams = l.map((x2) => D.resumenFamilia(ix, x2));
+    return responderLista(fams, {
+      titulo: `Órdenes próximas${de ? ` de ${de}` : ''}: ${r.total}${r.sinVigente ? `, ${r.sinVigente} sin un RMD vigente` : ', todas con su RMD vigente'}.`,
+      pie: r.total > r.ordenes.length ? 'Escriba «órdenes de envase» o «órdenes de <producto>» para acotar.' : '',
+      grupos, conLote: false, origen: { tipo: 'ordenes', etapas, texto },
+    });
+  };
+
+  const repetirLista = async (o) => {
+    if (o && o.tipo === 'cc') return responderCc(o.codigo);
+    if (o && o.tipo === 'nombre') return explorarTexto(o.q, { etapas: o.etapas || [] });
+    if (o && o.tipo === 'ordenes') return responderOrdenes(o);
+    const ix = await datos();
+    const fams = ((o && o.l) || []).map((x2) => ix && D.resumenFamilia(ix, x2)).filter((r) => r && r.visible);
+    return fams.length ? responderLista(fams, { titulo: cuentasTexto(D.cuentasDe(fams), fams.length) }) : responder('menu', menu(quien, 'menu'), {});
   };
 
   // Avanza a la siguiente pregunta que falte; con todo, confirma (cambios), responde o registra (lecturas).
@@ -618,22 +849,167 @@ export async function atender(quien, texto) {
     const r = await resolver(v.d);
     let o = r.d;
     notas.push(...r.notas);
-    if (o.flujo === 'lectura' && o.lectura === 'estado' && tieneUbicacion(o) && !o.enSap && !o.opcFam) {
+    if (o.flujo === 'lectura' && o.lectura === 'estado' && tieneUbicacion(o) && !o.enSap) {
       const inst = await estadoAlInstante(o, { enfoque: o.enfoque });
       if (inst) return responderEstado(o, inst, notas.filter((n) => !/^Ubiqué la /.test(n)).join('\n'));
     }
-    const [p, pregunta] = siguientePaso(o, ctx);
     const pre = notas.length ? `${notas.join('\n')}\n\n` : '';
+    if (o.fam && !o.opcFam) {
+      if (o.flujo === 'lectura' && o.lectura === 'plantilla' && o.fam.ingresada && !o.enCursoOk) return responder('plantillaEnCurso', pre + textoEnCurso(o), o);
+      if (motivoSinVersion(o)) {
+        o.nOtros = await otrosDelProducto(o.fam);
+        return responder('sinVersion', pre + textoSinVersion(o, o.nOtros), o);
+      }
+    }
+    const [p, pregunta] = siguientePaso(o, ctx);
     if (p === 'registrar') return registrarYCerrar(o, notas.join('\n'));
     if (p === 'confirmar') {
       const aviso = gruposDe(o).some((g) => g.que === 'sin')
         ? 'Quitar el predecesor es la excepción: Documentación Técnica lo revisará si el paso no es condicional o en paralelo.\n\n' : '';
-      const sinAut = o.fam && !o.op && !o.fam.vigente
-        ? `Este RMD no tiene una versión Autorizada: el cambio se hará en la v${o.fam.ultima} (${String(o.fam.ultimaEstado || '').toLowerCase()}).\n\n` : '';
-      return responder('confirmar', `${pre}${aviso}${sinAut}Resumen:\n${resumen(o)}\n\n${confirmarTexto(o)}`, o);
+      const sinAut = o.fam && !o.fam.vigente ? 'Este RMD aún no tiene una versión Autorizada: el cambio se hará en la versión que usa esa OP.\n\n' : '';
+      const nombres = porNombre(o) ? 'Lo pidió por el nombre del parámetro: el analista ubicará el paso y lo aplicará. Si me escribe su número del registro, se aplica solo.\n\n' : '';
+      return responder('confirmar', `${pre}${aviso}${sinAut}${nombres}Resumen:\n${resumen(o)}\n\n${confirmarTexto(o)}`, o);
     }
     if (p === 'ubicar') o.opcUbicar = opcionesUbicar(o, ctx).map((u) => u[0]);
     return responder(p, pre + pregunta, o);
+  };
+
+  // Un producto escrito por su nombre dentro de un pedido: se elige el RMD y el pedido sigue. Para una plantilla, también todas.
+  const elegirEnLista = async (r, base, nombre = '', intro = '') => {
+    if (r.total === 1) {
+      const f = infoFamilia(r.familias[0]);
+      const o = { ...base, fam: f, rmd: f.rmd, etapa: f.etapa, material: base.op ? base.material : f.material };
+      o.resuelto = claveUbic(o);
+      return avanzar(o, `Encontré el ${nombreRmd(f)} (${f.etapa}).`);
+    }
+    const vista = r.familias.slice(0, LISTA_MAX);
+    const { texto: filas, bloque } = presentarGrupos(gruposDeFamilias(vista));
+    const lp = base.lectura === 'plantilla' ? L.clasificar(r.familias, 'plantilla').listas.map((f) => f.linaje) : [];
+    const cabeza = [intro, `${nombre ? `${nombre.toUpperCase()}: ` : ''}${cuentasTexto(D.cuentasDe(r.familias), r.total)}. ¿De cuál es?`].filter(Boolean).join('\n');
+    const cola = [...(lp.length >= 2 ? [`${vista.length + 1}. Pedir la plantilla de ${lp.length === r.familias.length ? `los ${lp.length}` : `los ${lp.length} que se pueden enviar`}`] : []), '0. Ninguno, volver al menú'].join('\n');
+    const nota = r.total > vista.length ? `Se muestran ${vista.length} de ${r.total}: escriba más del nombre o la etapa para acotar.` : '';
+    return responder('elegirProducto', [cabeza, filas, nota, cola].filter(Boolean).join('\n\n'), { ...base, opcProd: vista.map(infoFamilia), lp }, [], {
+      bloques: [{ tipo: 'texto', texto: cabeza }, bloque, ...(nota ? [{ tipo: 'nota', texto: nota }] : []), { tipo: 'texto', texto: cola }],
+    });
+  };
+
+  // Un pedido de plantillas (o PDF) de varios RMD: qué se prepara, qué está en curso y qué no se encontró, con una sola confirmación.
+  const responderLote = async (fams, { lectura = 'plantilla', noEncontrados = [], ocultos = [], notas = [] } = {}) => {
+    const { listas, enCurso, sinVersion } = L.clasificar(fams, lectura);
+    if (fams.length === 1 && !noEncontrados.length && !ocultos.length) {
+      const f = infoFamilia(fams[0]);
+      const o = { ...FLUJOS[lectura][0], fam: f, rmd: f.rmd, etapa: f.etapa, material: f.material };
+      o.resuelto = claveUbic(o);
+      return avanzar(o, notas.join('\n'));
+    }
+    const doc = lectura === 'pdf' ? 'el PDF' : 'la plantilla', docs = lectura === 'pdf' ? 'PDF' : 'plantillas';
+    const n = listas.length, m = enCurso.length, tope = Math.min(n, L.LOTE_MAX);
+    const fila = (r, etiqueta) => ({ ...D.filaLista(r), detalle: `${r.etapa} · RMD ${r.rmd}${r.planta ? ` · Planta ${r.planta}` : ''}`, ...(etiqueta ? { etiqueta } : {}) });
+    const grupos = [
+      { titulo: n ? `Se preparan (${n})` : '', items: listas.map((r) => fila(r, lectura === 'plantilla' ? `Vigente v${r.vigente.version}` : '')) },
+      { titulo: `En actualización (${m}): Documentación Técnica no envía su plantilla mientras la versión Ingresada no se autorice`, items: enCurso.map((r) => fila(r)) },
+      { titulo: `Sin una versión Autorizada ni Ingresada (${sinVersion.length})`, items: sinVersion.map((r) => fila(r)) },
+      { titulo: `No los encontré en SAP (${noEncontrados.length})`, items: noEncontrados.map((x) => ({ titulo: x.texto, detalle: x.parecidos.length ? `Parecidos: ${x.parecidos.join('; ')}` : '', etiqueta: '', tono: 'tenue' })) },
+      { titulo: 'No se muestran', items: ocultos.map((x) => ({ titulo: x, detalle: '', etiqueta: '', tono: 'tenue' })) },
+    ];
+    const { texto: filas, bloque } = presentarGrupos(grupos);
+    const pedir = (k) => (k === 1 ? (lectura === 'pdf' ? 'el PDF' : 'la plantilla') : `${lectura === 'pdf' ? 'los' : 'las'} ${k} ${docs}`);
+    const resto = [
+      ...enCurso.map((r) => `${nombreRmd(infoFamilia(r))} (${r.etapa}): v${r.ingresada.version} Ingresada en curso`),
+      ...sinVersion.map((r) => `${nombreRmd(infoFamilia(r))} (${r.etapa}): Suspendido`), ...noEncontrados.map((x) => `${x.texto}: no se encontró`), ...ocultos,
+    ];
+    const ops = [];
+    if (n) ops.push(['pedir', `Pedir ${pedir(tope)}${n > tope ? ` (las primeras ${tope} de ${n})` : ''}`]);
+    if (m) ops.push(['todas', n ? `Pedir también ${m === 1 ? 'la que está' : `las ${m} que están`} en actualización` : `Pedir igual ${pedir(m)}`]);
+    if (resto.length) ops.push(['analista', n ? `Pedir ${pedir(tope)} y pasar lo demás al analista` : 'Pasar el pedido al analista']);
+    const cabeza = [...notas, `${lectura === 'pdf' ? 'PDF del master' : 'Plantillas para Producción'}: ${n + m + sinVersion.length} RMD en SAP${noEncontrados.length + ocultos.length ? ` y ${noEncontrados.length + ocultos.length} que no se pueden pedir` : ''}.`].join('\n');
+    const cola = [`Para quitar algo escriba, por ejemplo, «quitar envase» o «quitar 2202609031»; para sumar, «agregar» y el material o el producto.`,
+      ...ops.map((o, i) => `${i + 1}. ${o[1]}`), '0. Cancelar'].join('\n');
+    const lote = {
+      lectura, ids: listas.map((r) => r.linaje), curso: enCurso.map((r) => r.linaje), sin: sinVersion.map((r) => r.linaje),
+      noEnc: noEncontrados, ocultos, resto, ops,
+    };
+    return responder('lote', [cabeza, filas, cola].filter(Boolean).join('\n\n'), { lote }, [], {
+      bloques: [{ tipo: 'texto', texto: cabeza }, ...(bloque.grupos.length ? [bloque] : []), { tipo: 'texto', texto: cola }],
+    });
+  };
+
+  const pedirLote = async (clave) => {
+    const lo = d.lote || {}, ix = await datos();
+    const ids = (clave === 'todas' ? [...lo.ids, ...lo.curso] : lo.ids || []).slice(0, L.LOTE_MAX);
+    const fams = ids.map((x2) => ix && D.resumenFamilia(ix, x2)).filter((r) => r && r.visible);
+    if (fams.length && await excedeLimite(quien, fams.length)) return responder('menu', `${AVISO_LIMITE}\n\n0. Volver al menú`, {});
+    const T = LECTURAS[lo.lectura || 'plantilla'];
+    const creadas = fams.length ? await registrarLote(fams.map((r) => {
+      const f = infoFamilia(r);
+      return inputLectura({ lectura: lo.lectura, fam: f, rmd: f.rmd, etapa: f.etapa, material: f.material });
+    }), quien, `${T.titulo} de ${fams.length} RMD`, 'Pedido de varios RMD') : [];
+    let consulta = null;
+    if (clave === 'analista' && (lo.resto || []).length) {
+      ({ solicitud: consulta } = await registrarSolicitud({
+        tipo: 'consulta', prioridad: 'normal', resumen: `${T.titulo}: ${lo.resto.length} RMD que no se pudieron preparar`, detalle: lo.resto.join('\n'), cambios: [],
+      }, quien, 'Pedido de varios RMD'));
+    }
+    const nums = creadas.map((c) => c.id).sort((a, b) => a - b);
+    const rango = nums.length > 2 && nums.at(-1) - nums[0] === nums.length - 1 ? `#${nums[0]} a #${nums.at(-1)}` : nums.map((n) => `#${n}`).join(', ');
+    const partes = [];
+    if (nums.length) {
+      partes.push(`Registré ${nums.length === 1 ? 'la solicitud' : `las solicitudes`} ${rango} (${nums.length === 1 ? T.titulo : `${nums.length} ${lo.lectura === 'pdf' ? 'PDF' : 'plantillas'}`}). ${nums.length === 1 ? 'La preparo desde SAP y le envío aquí el enlace; suele tomar entre 2 y 4 minutos.' : 'Las preparo desde SAP una tras otra y le envío aquí el enlace de cada una: la primera suele tardar entre 2 y 4 minutos y las siguientes, menos de un minuto cada una.'}`);
+    }
+    if (consulta) partes.push(`Lo demás lo pasé al analista de Documentación Técnica (solicitud #${consulta.id}); le responderá por aquí.`);
+    if (!partes.length) return responder('menu', menu(quien, 'menu'), {});
+    return responder('menu', `Gracias. ${partes.join(' ')}\n\n0. Volver al menú`, {}, [...creadas, consulta], {
+      grupo: nums.length > 1 ? { titulo: lo.lectura === 'pdf' ? 'PDF del master' : 'Plantillas para Producción', ids: nums } : undefined,
+    });
+  };
+
+  // «quitar envase», «quitar 2202609031», «agregar 5000001234 envase»: corrige la lista antes de pedirla.
+  const editarLote = async () => {
+    const lo = d.lote || {}, ix = await datos();
+    if (!ix) return null;
+    const actuales = [...(lo.ids || []), ...(lo.curso || []), ...(lo.sin || [])].map((x2) => D.resumenFamilia(ix, x2)).filter(Boolean);
+    const p = plano(t), etapas = L.etapasDeTexto(t);
+    const codigos = [...t.matchAll(/(?<![\w.])[A-Za-z]{0,3}\d{5,10}[A-Za-z]?(?![\w.])/g)].map((m) => m[0].toUpperCase());
+    const previos = { lectura: lo.lectura, noEncontrados: lo.noEnc || [], ocultos: lo.ocultos || [] };
+    const RE_QUITAR = /\b(quit\w*|sac\w*|elimin\w*|retir\w*|excep\w*|menos|sin)\b/g;
+    if (RE_QUITAR.test(p)) {
+      const nombre = codigos.length ? '' : nombreConsulta(p.replace(RE_QUITAR, ' '));
+      const porNombre2 = pareceNombre(nombre) ? new Set(D.buscarProducto(ix, nombre, { limite: 400 }).filter((h) => h.todos).map((h) => h.linaje)) : null;
+      if (!codigos.length && !etapas.length && !porNombre2) return null;
+      const fuera = actuales.filter((r) => (!codigos.length || codigos.some((c) => r.rmd === c || r.materiales.includes(c) || r.ops.some((o) => o.lote === c || o.orden === c)))
+        && (!etapas.length || etapas.includes(r.etapa)) && (!porNombre2 || porNombre2.has(r.linaje)));
+      if (!fuera.length) return responder(paso, `No encontré eso en la lista.\n\n${preguntaActual()}`, d);
+      const quedan = actuales.filter((r) => !fuera.includes(r));
+      if (!quedan.length && !previos.noEncontrados.length && !previos.ocultos.length) return responder('menu', `Quité todo de la lista.\n\n${menu(quien, 'otra')}`, {});
+      return responderLote(quedan, { ...previos, notas: [`Quité ${fuera.length === 1 ? 'uno' : fuera.length} de la lista.`] });
+    }
+    const ped = L.partirPedido(t.replace(/^\s*(agreg\w*|a[nñ]ad\w*|suma\w*|incluy\w*|tambi[eé]n)\s*/i, ''), ix);
+    if (/\b(agreg\w*|anad\w*|suma\w*|incluy\w*|tambien)\b/.test(p) || ped.items.some((it) => it.codigos.length)) {
+      const r = L.resolverPedido(ix, ped);
+      if (!r.familias.length && !r.noEncontrados.length && !r.ocultos.length) return null;
+      const nuevos = r.familias.filter((f) => !actuales.some((a) => a.linaje === f.linaje));
+      return responderLote([...actuales, ...nuevos], {
+        lectura: lo.lectura, noEncontrados: [...previos.noEncontrados, ...r.noEncontrados], ocultos: [...previos.ocultos, ...r.ocultos],
+        notas: [nuevos.length ? `Agregué ${nuevos.length === 1 ? 'uno' : nuevos.length} a la lista.` : 'No agregué nada nuevo.', ...r.notas],
+      });
+    }
+    return null;
+  };
+
+  // Lo que se eligió en una ficha: el pedido sigue con ese RMD.
+  const hacerAccion = async (clave, base) => {
+    if (clave === 'lista') return repetirLista(d.volver);
+    if (clave === 'presentaciones') return explorarTexto(nombreBase((d.fam || {}).desc));
+    if (clave === 'sap') return avanzar({ ...base, flujo: 'lectura', lectura: 'estado', enSap: true });
+    return arrancar(clave, {}, base);
+  };
+
+  // Un pedido que no se puede atender solo (en curso, suspendido): se pasa al analista con lo que se quiere.
+  const pasarConsulta = (o) => {
+    const f = o.fam || {};
+    const que = o.flujo === 'cambio' ? `Cambio en el ${donde(o)}:\n${gruposDe(o).map((g) => `- ${lineaGrupo(g)}`).join('\n')}` : `Solicita ${o.lectura === 'pdf' ? 'el PDF del master' : 'la plantilla para Producción'} del ${donde(o)}.`;
+    const estado = f.ingresada ? `Tiene la v${f.ingresada} Ingresada en curso (${f.etiqueta}).` : f.suspendida ? `Está Suspendido desde la v${f.suspendida}.` : '';
+    return registrarYCerrar({ flujo: 'consulta', tema: 3, op: o.op || '', material: o.material, rmd: o.rmd || '', etapa: o.etapa, fam: o.fam, resuelto: o.resuelto, descripcion: [que, estado].filter(Boolean).join('\n') });
   };
 
   const ubicacionActual = () => (tieneUbicacion(d)
@@ -643,6 +1019,16 @@ export async function atender(quien, texto) {
     if (intencion === 'mis') return responder('menu', `${await textoMisSolicitudes(quien.contacto)}\n\n0. Volver al menú`, {});
     if (intencion === 'faq') return responder('faq', `${lista('Preguntas frecuentes:', FAQ_MENU.map((f) => f.p))}\n\nTambién puede escribir su pregunta con sus palabras.`, {});
     if (intencion === 'ayuda') return responder('menu', AYUDA, {});
+    if (intencion === 'buscar') return responder('buscar', `${PREGUNTA.buscar}\n\n0. Volver al menú`, {});
+    if (intencion === 'explorar' || intencion === 'ordenes') {
+      const nombre = nombreConsulta(t), etapas = L.etapasDeTexto(t);
+      if (intencion === 'ordenes') return responderOrdenes({ etapas, texto: pareceNombre(nombre) ? nombre : '' });
+      return nombre ? explorarTexto(nombre, { etapas }) : arrancar('buscar');
+    }
+    // «Habilitar el paso a texto para ingresar…»: cambiar el tipo de dato lo hace el analista.
+    if (intencion === 'habilitar' && xx.tipoDato && !xx.que && !xx.predNum) {
+      return arrancar('consulta', { ...xx, corregido: `${xx.corregido || ''} rango` }, { ...base, descripcion: t.slice(0, 2000) });
+    }
     const [d0, introBase] = FLUJOS[intencion] || FLUJOS.consulta;
     const traeUbic = Boolean(xx.lote || xx.material || xx.rmd || (xx.sueltos && xx.sueltos.length));
     let o = { ...d0, ...(traeUbic ? {} : base) };
@@ -663,6 +1049,11 @@ export async function atender(quien, texto) {
       else if (o.tema == null && /\b(error|no carga|falla\w*|fallo|se cuelga|no responde|no abre)\b/.test(c)) o.tema = 1;
       else if (o.tema == null && /\b(agregar|anadir|crear|falta|rango|texto|version nueva|nueva version)\b/.test(c)) o.tema = 3;
       if (!o.descripcion && t.length >= 25 && t.split(/\s+/).length >= 5) o.descripcion = t.slice(0, 2000);
+    } else if (!tieneUbicacion(o)) {
+      // El producto por su nombre en el mismo mensaje («plantilla de paracetamol, envase»).
+      const nombre = nombreConsulta(t), etapas = L.etapasDeTexto(t);
+      const r = pareceNombre(nombre) ? await buscarPorNombre(nombre, etapas) : null;
+      if (r && r.total && r.exacto) return o.lectura === 'estado' ? explorarTexto(nombre, { etapas }) : elegirEnLista(r, o, nombre, introBase);
     }
     return avanzar(o, introBase);
   };
@@ -673,25 +1064,31 @@ export async function atender(quien, texto) {
       tema: PREGUNTA.tema, opConsulta: PREGUNTA.opConsulta, descripcion: PREGUNTA.descripcion, otroCambio: PREGUNTA.otroCambio,
     };
     if (fijas[paso]) return fijas[paso];
-    if (paso === 'que') return PREGUNTA.que(d.nums || []);
+    if (paso === 'que') return PREGUNTA.que(itemsDe(d));
+    if (paso === 'buscar') return `${PREGUNTA.buscar}\n\n0. Volver al menú`;
+    if (paso === 'explorar') return `Escriba el número del RMD para ver su ficha (1 a ${(d.l || []).length})${(d.lp || []).length >= 2 ? `, ${d.l.length + 1} para pedir las plantillas,` : ''} o lo que necesite.\n\n0. Volver al menú`;
+    if (paso === 'lote') return lista('¿Qué hago con la lista?', ((d.lote || {}).ops || []).map((o) => o[1]), 'Cancelar');
+    if (paso === 'plantillaEnCurso') return textoEnCurso(d);
+    if (paso === 'sinVersion') return textoSinVersion(d, d.nOtros);
     if (paso === 'etapa') return lista('¿De qué etapa es el RMD?', d.opcEtapas || ETAPAS);
     if (paso === 'ubicar') return lista('¿Cómo ubico el RMD?', opcionesUbicar(d, ctx).map((o) => o[1]));
     if (paso === 'elegirFamilia') return lista('¿Cuál es el RMD?', (d.opcFam || []).map(textoOpcionFamilia));
     if (paso === 'queNecesita') return queNecesitaTexto(d);
     if (paso === 'faqAccion') return lista('', [(OPCIONES_MENU.find((o) => o[0] === d.accion) || OPCIONES_MENU[0])[1]]).replace(/^\n/, '');
     if (paso === 'confirmar') return `Resumen:\n${resumen(d)}\n\n${confirmarTexto(d)}`;
-    if (paso === 'trasEstado') return lista('¿Necesita algo más de este RMD?', ['Pedir su plantilla para Producción', 'Pedir su PDF del master', 'Habilitar un paso', 'Cambiar los decimales de un dato', 'Confirmarlo en SAP ahora (toma 2 a 3 minutos)']);
+    if (paso === 'trasEstado') return lista(d.fam ? '¿Necesita algo más de este RMD?' : '¿Necesita algo de alguno?', (d.opcTras || ACCIONES_VARIOS).map((a) => a[1]));
     if (paso === 'faq') return lista('Preguntas frecuentes:', FAQ_MENU.map((f) => f.p));
     if (paso === 'queEsNumero') return PREGUNTA.queEsNumero(d.numDuda || '');
     if (paso === 'pasarAnalista') return PREGUNTA.pasarAnalista;
     if (paso === 'otroCambio') return PREGUNTA.otroCambio;
-    if (paso === 'elegirProducto') return lista('¿Cuál de estos productos es?', (d.opcProd || []).map(textoOpcionFamilia), 'Ninguno, volver al menú');
+    if (paso === 'elegirProducto') return `Escriba el número del RMD (1 a ${(d.opcProd || []).length})${(d.lp || []).length >= 2 ? ` o ${d.opcProd.length + 1} para pedir todas las plantillas` : ''}.\n\n0. Ninguno, volver al menú`;
     return menu(quien, 'menu');
   };
 
   // Respuesta a una pregunta escrita (preguntas frecuentes y glosario).
   const responderDuda = async (r, volverA = null) => {
-    const ofrece = r.accion && FLUJOS[r.accion] ? OPCIONES_MENU.find((o) => o[0] === r.accion) : r.accion === 'mis' ? OPCIONES_MENU[6] : null;
+    const accion = ['estado', 'flujo'].includes(r.accion) ? 'buscar' : r.accion;
+    const ofrece = accion ? OPCIONES_MENU.find((o) => o[0] === accion) : null;
     if (volverA) return responder(paso, `${r.respuesta}\n\n${volverA}`, d);
     const cola = ofrece ? lista('', [ofrece[1]]).replace(/^\n/, '') : '0. Volver al menú';
     return responder(ofrece ? 'faqAccion' : 'menu', `${r.respuesta}\n\n${cola}`, ofrece ? { accion: ofrece[0] } : {});
@@ -705,7 +1102,8 @@ export async function atender(quien, texto) {
       const r = responderPregunta(t);
       if (r && r.puntaje >= 6) return responderDuda(r, preguntaActual());
     }
-    if (x.intencion && x.puntaje >= 4 && x.intencion !== flujoActual && FLUJOS[x.intencion] !== undefined) {
+    if (x.cc && !x.numeros.length && (!x.intencion || CON_CC.includes(x.intencion))) return responderCc(x.cc);
+    if (x.intencion && x.puntaje >= 4 && x.intencion !== flujoActual && (FLUJOS[x.intencion] !== undefined || x.intencion === 'explorar' || x.intencion === 'ordenes')) {
       const base = x.lote || x.material || x.rmd || (x.sueltos && x.sueltos.length) ? {} : ubicacionActual();
       return arrancar(x.intencion, x, base);
     }
@@ -757,6 +1155,50 @@ export async function atender(quien, texto) {
       if (n) return responder('faq', `${FAQ_MENU[n - 1].r}\n\nSi tiene otra pregunta, escriba su número (1-${FAQ_MENU.length}) o escríbala con sus palabras.\n0. Volver al menú`);
       return libre();
     }
+    case 'buscar': {
+      if (x.intencion && x.puntaje >= 5 && !CON_CC.includes(x.intencion)) return libre();
+      if (x.cc) return responderCc(x.cc);
+      if (x.lote || x.material || x.rmd || x.sueltos.length) return libre();
+      const nombre = nombreConsulta(t);
+      return /[a-z0-9ñ]{3,}/.test(nombre) ? explorarTexto(nombre, { etapas: L.etapasDeTexto(t) }) : noEncaja();
+    }
+    case 'explorar': {
+      const l = d.l || [], n = k(l.length + ((d.lp || []).length >= 2 ? 1 : 0));
+      if (n && n <= l.length) return verFicha(l[n - 1], { volver: d.origen });
+      const delista = async (ids, filtro = () => true) => {
+        const ix = await datos();
+        return ids.map((x2) => ix && D.resumenFamilia(ix, x2)).filter((r) => r && r.visible && filtro(r));
+      };
+      if (n) return responderLote(await delista(d.lp));
+      // «las plantillas de envase», «todas las plantillas»: de los RMD de la lista.
+      const doc = ['plantilla', 'pdf'].includes(x.intencion) && !(x.lote || x.material || x.rmd || x.sueltos.length) && !pareceNombre(nombreConsulta(t));
+      if (doc && l.length) {
+        const etapas = L.etapasDeTexto(t);
+        const fams = await delista(l, (r) => !etapas.length || etapas.includes(r.etapa));
+        if (fams.length) return responderLote(fams, { lectura: x.intencion });
+      }
+      return libre();
+    }
+    case 'lote': {
+      const ops = (d.lote || {}).ops || [];
+      const n = k(ops.length);
+      if (n) return pedirLote(ops[n - 1][0]);
+      if (x.si && ops.length) return pedirLote(ops[0][0]);
+      return (await editarLote()) || (x.intencion && x.puntaje >= 5 && x.intencion !== 'plantilla' ? libre() : noEncaja());
+    }
+    case 'plantillaEnCurso': {
+      const n = k(2);
+      if (n === 1 || x.si) return avanzar({ ...d, enCursoOk: true });
+      if (n === 2) return pasarConsulta(d);
+      return noEncaja();
+    }
+    case 'sinVersion': {
+      const falta = motivoSinVersion(d) === 'necesitaLote', n = k(falta || d.nOtros > 1 ? 2 : 1);
+      if (falta && n === 1) return responder('opNumero', PREGUNTA.opNumero, { ...d, fam: undefined, resuelto: undefined });
+      if (n === (falta ? 2 : 1)) return pasarConsulta(d);
+      if (n === 2) return explorarTexto(nombreBase(d.fam.desc));
+      return ubicacionOEncaja();
+    }
     case 'faqAccion': {
       if (k(1) || x.si) return arrancar(d.accion);
       return libre();
@@ -786,7 +1228,12 @@ export async function atender(quien, texto) {
     case 'elegirProducto':
     case 'elegirFamilia': {
       const opciones = (paso === 'elegirProducto' ? d.opcProd : d.opcFam) || [];
-      const n = k(opciones.length);
+      const todas = paso === 'elegirProducto' && (d.lp || []).length >= 2;
+      const n = k(opciones.length + (todas ? 1 : 0));
+      if (n > opciones.length) {
+        const ix = await datos();
+        return responderLote(d.lp.map((x2) => ix && D.resumenFamilia(ix, x2)).filter((r) => r && r.visible));
+      }
       if (n) {
         const f = opciones[n - 1];
         const o = { ...d, fam: f, rmd: f.rmd, etapa: f.etapa, opcProd: undefined, opcFam: undefined };
@@ -795,7 +1242,7 @@ export async function atender(quien, texto) {
         if (!o.flujo) return responder('queNecesita', queNecesitaTexto(o), o);
         return avanzar(o);
       }
-      if (paso === 'elegirProducto' && /[a-zñ]{3,}/i.test(t) && !x.intencion) return buscarYElegir(t);
+      if (paso === 'elegirProducto' && !k(99) && /[a-zñ]{3,}/i.test(t) && !x.intencion) return buscarYElegir(t);
       return noEncaja();
     }
     case 'etapa': {
@@ -808,6 +1255,15 @@ export async function atender(quien, texto) {
     case 'numeros': {
       if (!x.numeros.length) {
         if (/^\d{1,3}$/.test(t)) return responder(paso, `Necesito el número completo como aparece en el registro (por ejemplo 4.4.${t}), no solo el orden.\n\n${PREGUNTA.numeros}`);
+        const p = plano(t);
+        if (/\b(no (lo |la |los |me )?(se|tengo|conozco|acuerdo|recuerdo|figura|aparece)|cual es|donde (lo|esta))\b/.test(p)) {
+          return responder(paso, 'El número está al inicio de cada paso en el registro (por ejemplo 4.4.11) y también en el PDF del master. Si no lo encuentra, escriba el nombre del parámetro o del paso y lo ubica el analista.');
+        }
+        const actual = d.accion === 'configurar_decimal' ? 'decimales' : 'habilitar';
+        const nombre = x.parametros.length ? x.parametros : t.split(/\s*[,;]\s*|\s+y\s+/i).map((w) => w.replace(/^(el|la|los|las|paso|pasos|item|items|de|del)\s+/i, '').trim().toLowerCase()).filter((w) => /[a-zñ]{3,}/i.test(w)).slice(0, 6);
+        if (nombre.length && !(x.lote || x.material || x.rmd || x.sueltos.length || x.pregunta) && (!x.intencion || x.intencion === actual) && t.split(/\s+/).length <= 14) {
+          return avanzar(absorber({ ...d, nums: [], nombres: nombre }, { ...x, numeros: [], parametros: nombre }));
+        }
         return ubicacionOEncaja();
       }
       return avanzar(absorber(d, x));
@@ -850,14 +1306,10 @@ export async function atender(quien, texto) {
       return ubicacionLibre();
     }
     case 'trasEstado': {
-      const n = k(5);
-      const base = ubicacionActual();
-      if (n === 1) return arrancar('plantilla', {}, base);
-      if (n === 2) return arrancar('pdf', {}, base);
-      if (n === 3) return arrancar('habilitar', {}, base);
-      if (n === 4) return arrancar('decimales', {}, base);
-      if (n === 5) return avanzar({ ...d, flujo: 'lectura', lectura: 'estado', enSap: true });
-      return libre(base);
+      const acc = d.opcTras || ACCIONES_VARIOS;
+      const n = k(acc.length);
+      if (n) return hacerAccion(acc[n - 1][0], ubicacionActual());
+      return libre(ubicacionActual());
     }
     case 'queNecesita': {
       const n = k(6);
@@ -870,9 +1322,9 @@ export async function atender(quien, texto) {
       const n = k(3);
       const v = d.numDuda;
       const o = { ...d, numDuda: undefined };
-      if (n === 1) return d.flujo ? avanzar({ ...o, op: v, material: undefined, rmd: '' }) : responder('queNecesita', queNecesitaTexto({ op: v }), { op: v });
-      if (n === 2) return d.flujo ? avanzar({ ...o, material: v, op: '', rmd: '' }) : responder('queNecesita', queNecesitaTexto({ material: v }), { material: v });
-      if (n === 3) return d.flujo ? avanzar({ ...o, rmd: v, op: '', material: undefined }) : responder('queNecesita', queNecesitaTexto({ rmd: v }), { rmd: v });
+      if (n === 1) return d.flujo ? avanzar({ ...o, op: v, material: undefined, rmd: '' }) : mostrarUbicado({ op: v });
+      if (n === 2) return d.flujo ? avanzar({ ...o, material: v, op: '', rmd: '' }) : mostrarUbicado({ material: v });
+      if (n === 3) return d.flujo ? avanzar({ ...o, rmd: v, op: '', material: undefined }) : mostrarUbicado({ rmd: v });
       return libre();
     }
     case 'pasarAnalista': {
@@ -896,17 +1348,26 @@ export async function atender(quien, texto) {
   }
 
   async function buscarYElegir(texto) {
-    const r = await buscarPorNombre(texto, d.etapa);
-    if (r === null) return responder(paso, `Para buscar por el nombre del producto necesito los datos de SAP, que ahora no están disponibles. Escriba el código del material, por favor.\n\n0. Volver al menú`, d);
-    if (!r.length) return responder(paso, `No encontré productos con «${texto.slice(0, 60)}»${d.etapa ? ` en ${d.etapa}` : ''}. Pruebe con otra palabra del nombre o con el código del material.\n\n0. Volver al menú`, d);
-    if (r.length === 1) {
-      const f = r[0];
-      const o = { ...d, fam: f, rmd: f.rmd, etapa: f.etapa, material: f.material, op: '' };
-      o.resuelto = claveUbic(o);
-      if (!o.flujo) return responder('queNecesita', `Encontré el ${nombreRmd(f)} (${f.etapa}).\n\n${queNecesitaTexto(o)}`, o);
-      return avanzar(o, `Encontré el ${nombreRmd(f)} (${f.etapa}).`);
-    }
-    return responder('elegirProducto', lista('¿Cuál de estos productos es?', r.map(textoOpcionFamilia), 'Ninguno, volver al menú'), { ...d, opcProd: r });
+    const etapas = d.etapa ? [d.etapa] : L.etapasDeTexto(texto);
+    const nombre = nombreConsulta(texto) || plano(texto);
+    if (!d.flujo) return explorarTexto(nombre, { etapas });
+    const r = await buscarPorNombre(nombre, etapas);
+    if (!r) return responder(paso, 'Para buscar por el nombre del producto necesito los datos de SAP, que ahora no están disponibles. Escriba el código del material, por favor.\n\n0. Volver al menú', d);
+    if (!r.total) return responder(paso, `No encontré productos con «${texto.slice(0, 60)}»${d.etapa ? ` en ${d.etapa}` : ''}. Pruebe con otra palabra del nombre o con el código del material.\n\n0. Volver al menú`, d);
+    const notas = [...(r.exacto ? [] : [`No encontré «${nombre}» tal cual; lo más parecido es:`]), ...(r.sinEtapa ? [`No tiene RMD de ${etapas.join(' ni ')}; tiene:`] : [])];
+    const { op, material, rmd, fam, resuelto, ...resto } = d;
+    return elegirEnLista(r, { ...resto, op: '' }, r.exacto ? nombre : '', notas.join('\n'));
+  }
+
+  // Solo se dio dónde (un lote, un material, un RMD): su ficha al instante; sin datos de SAP, qué se necesita de él.
+  async function mostrarUbicado(o0) {
+    const rr = await resolver(o0);
+    const o = rr.d;
+    if (o.oculto && !tieneUbicacion(o)) return responder('buscar', `${rr.notas.join('\n')}\n\n0. Volver al menú`, {});
+    const inst = await estadoAlInstante(o);
+    if (inst) return responderEstado(o, inst, rr.notas.filter((n) => !/^Ubiqué la /.test(n)).join('\n'));
+    const pre = rr.notas.length ? `${rr.notas.join('\n')}\n\n` : '';
+    return responder('queNecesita', `${pre}${queNecesitaTexto(o)}`, o);
   }
 
   // En un paso que pide la ubicación: lote, material, RMD o nombre del producto escritos de cualquier forma.
@@ -956,44 +1417,49 @@ export async function atender(quien, texto) {
 
   // Texto libre fuera de una pregunta concreta (menú, después de una respuesta): un pedido, una duda, un dato o el analista.
   async function libre(base = {}) {
+    const conDatos = Boolean(x.lote || x.material || x.rmd || x.sueltos.length);
+    if (x.cc && !x.numeros.length && (!x.intencion || CON_CC.includes(x.intencion))) return responderCc(x.cc);
+    // Varios RMD en un mensaje: una lista o tabla pegada, o un producto en varias etapas o presentaciones.
+    const esDoc = x.intencion === 'plantilla' || x.intencion === 'pdf';
+    if (esDoc || (t.includes('\n') && (!x.intencion || CON_CC.includes(x.intencion)))) {
+      const ix = await datos();
+      const pedido = ix ? L.esPedidoLote(t, ix) : null;
+      const r = pedido ? L.resolverPedido(ix, pedido) : null;
+      if (r && esDoc) return responderLote(r.familias, { ...r, lectura: x.intencion });
+      if (r && r.familias.length) {
+        const faltan = [...r.noEncontrados.map((y) => y.texto), ...r.ocultos];
+        return responderLista(r.familias, {
+          titulo: cuentasTexto(D.cuentasDe(r.familias), r.familias.length), notas: [...r.notas, ...(faltan.length ? [`No encontré: ${faltan.join('; ')}.`] : [])],
+        });
+      }
+    }
+    if (x.intencion === 'ordenes' || (x.intencion === 'explorar' && !conDatos)) return arrancar(x.intencion, x);
     if (x.intencion && FLUJOS[x.intencion] !== undefined && (x.puntaje >= 4 || !x.pregunta)) {
-      const sinUbic = !(x.lote || x.material || x.rmd || x.sueltos.length);
       // Una duda escrita como pregunta, sin datos de un RMD («¿qué pasos no llevan predecesor?»): se responde.
-      if (x.pregunta && sinUbic && !x.numeros.length) {
+      if (x.pregunta && !conDatos && !x.numeros.length) {
         const r = responderPregunta(t);
         if (r && r.puntaje >= 6) return responderDuda(r);
       }
-      return arrancar(x.intencion, x, sinUbic ? base : {});
+      return arrancar(x.intencion, x, conDatos ? {} : base);
     }
     if (x.intencion === 'mis' || x.intencion === 'faq' || x.intencion === 'ayuda') return arrancar(x.intencion, x);
     const r = responderPregunta(t);
     if (r && (x.pregunta || r.puntaje >= 6)) return responderDuda(r);
-    // Solo datos (un lote, un material, un RMD): ¿qué necesita?
-    if (x.lote || x.material || x.rmd || x.sueltos.length) {
+    if (conDatos) {
       let o = absorber({}, x, { soloUbicacion: true });
       if (!x.lote && !x.material && !x.rmd) {
         const c = await clasificar(x.sueltos);
         if (!c.op && !c.material && !c.rmd) return responder('queEsNumero', PREGUNTA.queEsNumero(c.dudas[0]), { ...o, numDuda: c.dudas[0] });
         o = absorber(o, { lote: c.op, material: c.material, rmd: c.rmd, etapa: x.etapa }, { soloUbicacion: true });
       }
-      const rr = await resolver(o);
-      o = rr.d;
-      const pre = rr.notas.length ? `${rr.notas.join('\n')}\n\n` : '';
-      if (o.opcFam) return responder('elegirFamilia', `${pre}${lista('Encontré varios RMD. ¿Cuál es?', o.opcFam.map(textoOpcionFamilia))}`, o);
-      return responder('queNecesita', `${pre}${queNecesitaTexto(o)}`, o);
+      return mostrarUbicado(o);
     }
-    // El nombre de un producto.
-    if (/[a-zñ]{4,}/i.test(t) && t.split(/\s+/).length <= 6 && !x.pregunta) {
-      const prod = await buscarPorNombre(t);
-      if (prod && prod.length) {
-        if (prod.length === 1) {
-          const f = prod[0];
-          const o = { fam: f, rmd: f.rmd, etapa: f.etapa, material: f.material };
-          o.resuelto = claveUbic(o);
-          return responder('queNecesita', `Encontré el ${nombreRmd(f)} (${f.etapa}).\n\n${queNecesitaTexto(o)}`, o);
-        }
-        return responder('elegirProducto', lista('Encontré estos productos. ¿Cuál es?', prod.map(textoOpcionFamilia), 'Ninguno, volver al menú'), { opcProd: prod });
-      }
+    // El nombre de un producto: todos sus RMD.
+    const nombre = nombreConsulta(t);
+    if (pareceNombre(nombre) && !x.pregunta && t.split(/\s+/).length <= 14) {
+      const etapas = L.etapasDeTexto(t);
+      const b = await buscarPorNombre(nombre, etapas);
+      if (b && b.total && (b.exacto || nombre.split(' ').length <= 5)) return explorarTexto(nombre, { etapas });
     }
     // Un mensaje largo que no se entendió: se ofrece pasarlo al analista tal cual.
     if (t.length >= 25 && t.split(/\s+/).length >= 5) {

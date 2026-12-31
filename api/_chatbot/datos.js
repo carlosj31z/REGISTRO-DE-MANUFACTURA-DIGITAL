@@ -264,6 +264,11 @@ export function chipDe(r) {
   return { etiqueta: `Suspendido v${r.suspendida.version}`, tono: 'alerta' };
 }
 
+// Los másters de reacondicionado (REA…) agrupan muchos productos como recetas: no son el Acondicionado de cada uno.
+const PATRON_REA = /^(REAC?(?=[\s\-(.,]|$)|REACONDICIONAD)/;
+export const esRea = (f) => PATRON_REA.test(String((f && f.desc) || '').toUpperCase());
+export const sinRea = (fams) => (fams.some((f) => !esRea(f)) ? fams.filter((f) => !esRea(f)) : fams);
+
 const porEtapaYNombre = (a, b) => ETAPAS.indexOf(a.etapa) - ETAPAS.indexOf(b.etapa) || a.desc.localeCompare(b.desc) || String(a.planta).localeCompare(String(b.planta));
 
 /**
@@ -352,12 +357,13 @@ export function buscarProducto(ix, texto, { etapa, limite = 60 } = {}) {
  */
 export function explorar(ix, texto, { etapas = [], limite = 40 } = {}) {
   const hits = buscarProducto(ix, texto, { limite: 400 });
+  const exacto = Boolean(hits.length && hits[0].todos); // todas las palabras están en el nombre
   let fams = hits.map((h) => resumenFamilia(ix, h.linaje)).filter((r) => r && r.visible && r.rmd);
   if (etapas.length) fams = fams.filter((r) => etapas.includes(r.etapa));
   const total = fams.length;
   const recorte = fams.slice(0, limite).sort(porEtapaYNombre);
   const grupos = ETAPAS.map((etapa) => ({ etapa, items: recorte.filter((r) => r.etapa === etapa) })).filter((g) => g.items.length);
-  return { total, mas: Math.max(0, total - recorte.length), grupos, familias: recorte, cuentas: cuentasDe(fams) };
+  return { total, exacto, mas: Math.max(0, total - recorte.length), grupos, familias: recorte, cuentas: cuentasDe(fams) };
 }
 
 export function cuentasDe(fams) {
@@ -368,6 +374,24 @@ export function cuentasDe(fams) {
     if (!r.vigente && !r.ingresada) c.suspendidos++;
   }
   return c;
+}
+
+/**
+ * Órdenes que inician en los próximos días, con el RMD de cada una: qué se va a fabricar y si su RMD está listo.
+ * @returns {{total: number, sinVigente: number, ordenes: {op: object, fams: object[], etapas: string[]}[]}}
+ */
+export function proximasOrdenes(ix, { etapas = [], texto = '', limite = 30 } = {}) {
+  const linajes = texto ? new Set(buscarProducto(ix, texto, { limite: 400 }).map((h) => h.linaje)) : null;
+  const todas = [];
+  for (const op of ix.porOrden.values()) {
+    const ls = op.rmd && ix.porCodigo.get(op.rmd) ? ix.porCodigo.get(op.rmd) : ix.porMaterial.get(op.material) || [];
+    let fams = sinRea([...ls].map((l) => resumenFamilia(ix, l)).filter((r) => r && r.visible));
+    if (etapas.length) fams = fams.filter((r) => etapas.includes(r.etapa));
+    if ((etapas.length || linajes) && !fams.some((r) => !linajes || linajes.has(r.linaje))) continue;
+    todas.push({ op, fams, etapas: ETAPAS.filter((e) => fams.some((r) => r.etapa === e)) });
+  }
+  todas.sort((a, b) => (a.op.inicio ? a.op.inicio.getTime() : Infinity) - (b.op.inicio ? b.op.inicio.getTime() : Infinity) || a.op.orden.localeCompare(b.op.orden));
+  return { total: todas.length, sinVigente: todas.filter((x) => !x.fams.some((r) => r.vigente)).length, ordenes: todas.slice(0, limite) };
 }
 
 /** Los RMD que nombran un control de cambio en sus Observaciones: dónde está aplicado, dónde está pendiente y dónde va en curso. */

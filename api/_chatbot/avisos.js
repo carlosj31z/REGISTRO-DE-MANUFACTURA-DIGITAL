@@ -90,6 +90,22 @@ export async function alRegistrar(s) {
   await Promise.allSettled(tareas);
 }
 
+/** Varias solicitudes registradas juntas: un solo aviso al ejecutor y uno al analista. */
+export async function alRegistrarLote(filas, titulo = '') {
+  const tareas = [];
+  if (filas.some((s) => s.estado === 'lista')) tareas.push(despertarEjecutor());
+  const analista = process.env.CHATBOT_WHATSAPP_ANALISTA;
+  const avisar = filas.filter((s) => !(s.tipo === 'estado' && s.estado === 'lista'));
+  if (analista && avisar.length) {
+    const quien = [avisar[0].nombre, avisar[0].area].filter(Boolean).join(', ') || avisar[0].contacto;
+    tareas.push(enviarWhatsApp(analista, [
+      `${avisar.length} solicitudes de ${quien}${titulo ? `: ${titulo}` : ''}`,
+      ...avisar.map((s) => `#${s.id} ${s.resumen}${s.estado === 'lista' ? '' : ' (por revisar)'}`),
+    ].join('\n')));
+  }
+  await Promise.allSettled(tareas);
+}
+
 /** El motivo de «revisar» en palabras simples (sin el plan técnico del ejecutor). */
 export function motivoSimple(resultado) {
   const r = String(resultado || '');

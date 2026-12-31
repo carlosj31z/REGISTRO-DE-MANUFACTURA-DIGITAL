@@ -1,6 +1,7 @@
 // Comprensión de lo que escribe la persona, sin IA: corrige errores de tipeo del vocabulario del dominio, puntúa
 // intenciones por palabras clave y saca los datos (lote u orden, material, RMD, etapa, pasos, decimales, predecesor).
 import { corregir, plano } from './texto.js';
+import { codigoCcDe } from './observaciones.js';
 
 export const ETAPAS = ['FABRICACION', 'ENVASE', 'RECUBRIMIENTO', 'INSPECCION', 'ACONDICIONADO'];
 const ABREV_ETAPA = {
@@ -16,8 +17,23 @@ export const esProcesoMenor = (n) => n.split('.').length === 4;
 
 // «Habilitar para Producción» = quitar la casilla Estado CC (lo registra Producción y no Calidad en Operaciones).
 export const RE_CC = /habilit\w* (el |los )?(paso |pasos )?(\d[\d., y]* )?(para|a) produccion|para que (lo |los )?(registre|llene|firme|anote) produccion|(casilla|check|estado) (de )?cc\b|quitar (el |la )?(check|casilla)|lo (registra|llena) calidad|le toca a calidad|solo (deja|puede) calidad|registr\w* produccion/;
-export const RE_SIN_PRED = /sin predecesor|quitar (el )?predecesor|que no dependa|sin depende|ningun predecesor/;
-const RE_PRED = /(?:desde|despues de(?:l)?|luego de(?:l)?|que dependa de(?:l)?|dependa de(?:l)?|predecesor(?: sea)?|a partir de(?:l)?)\s*(?:el |la )?(?:paso\s*)?(\d{1,2}(?:\.\d{1,3}){2})(?![\d.])/;
+export const RE_SIN_PRED = /sin predecesor|(quitar|retir\w*|elimin\w*|sac\w*) (el |los |de |del )?predecesor\w*|que no dependa|sin depende|ningun predecesor/;
+// «desde el 4.4.5», «que dependa del 4.4.5», «considerar como predecesor la culminación del punto 4.4.9»
+const RE_PRED = /(?:desde|despues de(?:l)?|luego de(?:l)?|que dependa de(?:l)?|dependa de(?:l)?|predecesor(?: sea| a| al| el| la| en)?|a partir de(?:l)?|culminacion de(?:l)?|termino de(?:l)?|al (?:terminar|culminar|finalizar)(?: el)?)\s*(?:el |la )?(?:culminacion |termino |fin |final )?(?:de(?:l)? |de la )?(?:punto\s*|paso\s*|item\s*)?(\d{1,2}(?:\.\d{1,3}){2})(?![\d.])/;
+// Pasos en paralelo: que dependan del mismo paso anterior (no uno del otro).
+const RE_PARALELO = /\b(en |el |los |pasos? )?paralel\w*|\bpredecesor\w* (en )?comun\b|\bal mismo tiempo\b|\bsimultane\w*/;
+// Cambiar el tipo de dato («habilitar el paso a texto para ingresar…»): lo hace el analista.
+const RE_TIPO_DATO = /\b(a|como|tipo) (texto|numero|numerico|fecha|hora|lista)\b|\btipo de dato\b|\bcambiar (el )?tipo\b/;
+// Unidad del dato («con unidad de %»): el ejecutor no la cambia; va al analista.
+const RE_UNIDAD = /\bunidad\w*\b[^.\n]{0,20}?(%|porcentaje|\b[a-z]{1,4}\b)|\bcon (el )?(%|porcentaje)|\ben (%|porcentaje)\b/;
+
+// Parámetros que se miden en el proceso: en un pedido de decimales sin número de paso, lo que se quiere cambiar.
+const RE_PARAMETRO = /\b(peso|espesor|dureza|friabilidad|desintegracion|diametro|longitud|ancho|altura|volumen|densidad|viscosidad|ph|temperatura|humedad|presion|fuerza|torque|velocidad|tiempo|rendimiento|merma|contenido|concentracion|conductividad|turbidez|cantidad)\b(?:\s+(?:de(?:l)?|de la)\s+(?!lote|material|rmd|orden|producto|paso|item|la etapa|etapa|envase|fabricacion|acondicionado|recubrimiento)[a-zñ]+)?/g;
+const parametrosDe = (c) => {
+  const out = [];
+  for (const m of c.matchAll(RE_PARAMETRO)) if (!out.includes(m[0])) out.push(m[0]);
+  return out.slice(0, 6);
+};
 
 const PALABRA_NUM = { cero: 0, ningun: 0, ninguno: 0, sin: 0, un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6 };
 
@@ -30,6 +46,7 @@ const REGLAS = [
   ['habilitar', 5, RE_CC],
   ['habilitar', 5, /no (me |nos )?(deja|permite|dejan) (registrar|anotar|llenar|firmar|ingresar|marcar)|no (puedo|podemos) (registrar|anotar|llenar|firmar|marcar)/],
   ['habilitar', 3, /\bbloquead\w*|\bdesbloque\w*/],
+  ['habilitar', 5, /\bno se (activa|habilita)\w*/],
   ['decimales', 7, /\bdecimal\w*/],
   ['decimales', 3, /\bredonde\w*/],
   ['plantilla', 7, /\bplantilla\w*|\bborrador\w*/],
@@ -45,6 +62,8 @@ const REGLAS = [
   ['consulta', 3, /\b(analista|hablar con|comunicar(me)? con|una persona|llamar)\b/],
   ['consulta', 2, /\b(agregar|anadir|crear|falta) (un |el |los )?paso\w*|\bcambiar (el )?texto\b|\brango\b|\bversion nueva\b|\bnueva version\b/],
   ['ayuda', 6, /^(ayuda|help|\?+|opciones)$|\bque (puedes|puede|sabes|sabe) hacer\b|\bcomo (funciona|te uso|lo uso|se usa)\b|\b(en )?que me (puedes|puede) ayudar\b/],
+  ['explorar', 5, /\b(buscar|busca|busque|buscame|ficha|explorar|presentaciones|todos los rmd|que (rmd )?(hay|tiene|tienen) de)\b/],
+  ['ordenes', 6, /\b(proximas?|siguientes?) (ordenes|op|ops|lotes)\b|\bque (se )?(viene|fabrica|produce|programa)\w*\b|\bordenes (de|del|programadas)\b/],
   ['faq', 6, /\bpreguntas? frecuentes?\b/],
 ];
 
@@ -116,12 +135,15 @@ export function entender(texto) {
     const fin = c.match(/\b(?:a|con|en)\s+(\d)\b(?!\.?\d)/);
     if (fin) decimal = Number(fin[1]);
   }
-  const que = RE_CC.test(c) ? 'cc' : RE_SIN_PRED.test(c) ? 'sin' : predNum ? 'pred' : '';
+  const paralelo = RE_PARALELO.test(c);
+  const que = RE_CC.test(c) ? 'cc' : RE_SIN_PRED.test(c) ? 'sin' : predNum || paralelo ? 'pred' : '';
   if (!intencion && que) { intencion = 'habilitar'; puntaje = 4; }
   if (!intencion && decimal !== null && objetivo.length) { intencion = 'decimales'; puntaje = 4; }
 
+  const unidad = (c.match(RE_UNIDAD) || [])[0] ? ((crudo.match(/%/) && '%') || (c.match(/\bunidad\w* (?:de |en |a )?([a-z%]{1,12})\b/) || [])[1] || 'otra') : '';
   return {
     intencion, puntaje, segunda, lote, material, rmd, idSolicitud, sueltos, etapa: etapaDe(crudo), numeros: objetivo, predNum, que, decimal,
+    paralelo, tipoDato: RE_TIPO_DATO.test(c), unidad, cc: codigoCcDe(crudo), parametros: intencion === 'decimales' ? parametrosDe(c) : [],
     saludo: RE_SALUDO.test(p) || RE_SALUDO.test(c), gracias: RE_GRACIAS.test(c), despedida: RE_DESPEDIDA.test(c),
     si: RE_SI.test(p), no: RE_NO.test(p) && !RE_SI.test(p), abortar: RE_ABORTAR.test(p), correccion: RE_CORRECCION.test(p),
     pregunta: RE_PREGUNTA.test(crudo.trim()) || RE_PREGUNTA.test(p), corregido: c,
