@@ -40,7 +40,7 @@ const RE_UNIDAD = /\bunidad\w*\b[^.\n]{0,20}?(%|porcentaje|\b[a-z]{1,4}\b)|\bcon
 export const RE_FALLA = /\bno (?:me |nos |le |se )*(?:aparec\w*|sale|salen|carg\w*|abre|abren|muestr\w*|visualiz\w*|veo|vemos|ve|ven|funcion\w*|respond\w*|guard\w*|grab\w*|actualiz\w*|imprim\w*|reconoc\w*)\b|\bse (?:cerro|cierra|quedo|queda|colgo|cuelga|cae|cayo|trabo|traba|congel\w*)\b|\b(?:sale|aparece|da|marca|muestra) (?:un |el |este |me )*(?:error|mensaje|aviso)\b/;
 
 // Parámetros que se miden en el proceso: en un pedido de decimales sin número de paso, lo que se quiere cambiar.
-const RE_PARAMETRO = /\b(peso|espesor|dureza|friabilidad|desintegracion|diametro|longitud|ancho|altura|volumen|densidad|viscosidad|ph|temperatura|humedad|presion|fuerza|torque|velocidad|tiempo|rendimiento|merma|contenido|concentracion|conductividad|turbidez|cantidad)\b(?:\s+(?:de(?:l)?|de la)\s+(?!lote|material|rmd|orden|producto|paso|item|la etapa|etapa|envase|fabricacion|acondicionado|recubrimiento)[a-zñ]+)?/g;
+const RE_PARAMETRO = /\b(peso|espesor|dureza|friabilidad|desintegracion|diametro|longitud|ancho|altura|volumen|densidad|viscosidad|ph|temperatura|humedad|presion|fuerza|torque|velocidad|tiempo|rendimiento|merma|contenido|concentracion|conductividad|turbidez|cantidad)\b(?:\s+(?:promedio|medi[oa]|net[oa]|brut[oa]|unitari[oa]|individual|teoric[oa]|real|total|parcial|inicial|final|minim[oa]|maxim[oa]|relativ[oa]|aparente|especific[oa]))?(?:\s+(?:de(?:l)?|de la)\s+(?!lote|material|rmd|orden|producto|paso|item|la etapa|etapa|envase|fabricacion|acondicionado|recubrimiento)[a-zñ]+)?/g;
 const parametrosDe = (c) => {
   const out = [];
   for (const m of c.matchAll(RE_PARAMETRO)) if (!out.includes(m[0])) out.push(m[0]);

@@ -5,7 +5,7 @@
 // del registro (4.4.11; 4.4.11.1 es un proceso menor).
 // Cada conversación se guarda en chatbot_conversaciones.mensajes = { paso, d, ctx } (ctx = último RMD consultado).
 import { sb, enc } from './supabase.js';
-import { registrarSolicitud, registrarLote, misSolicitudes } from './solicitudes.js';
+import { registrarSolicitud, registrarLote, misSolicitudes, conHilo, escribirAlAnalista } from './solicitudes.js';
 import { RE_FALLA, entender, numerosDe, esProcesoMenor, ETAPAS, etapaDe } from './entender.js';
 import { responderPregunta, FAQ } from './saber.js';
 import { CAMPOS_GRUPO, conItems, definido, grupoDe, mismo, partirCambios, unirGrupos } from './cambios.js';
@@ -108,6 +108,7 @@ const partes = (n) => n.split('.').map(Number);
 const anterior = (a, b) => { const x = partes(a), y = partes(b); return x[0] === y[0] && x[1] === y[1] ? x[2] < y[2] : true; };
 const LOTE = /^[A-Za-z0-9-]{3,15}$/;
 const MATERIAL = /^[A-Za-z0-9-]{4,18}$/;
+const RE_ESCRIBIR = /^(?:responder|respuesta|contestar|escribir)(?: al analista)?(?:,? (?:a|de|sobre|en))?(?: la)?(?: solicitud)?\s*#?\s*(\d{1,7})(?![\d.])[\s:,.-]*([\s\S]*)$/i;
 const RE_MISMO = /\b(el|la|del|de la) mism[oa]\b|\bmism[oa] (lote|rmd|material|producto|orden)\b|\bes[ea] (lote|rmd|material|producto|orden)\b|\bde antes\b|\b(el|la) anterior\b/;
 // Un listado que se pide completo, aunque se esté viendo otra lista.
 const RE_GENERAL = /\bque (?:rmds?|falta|hay|se|tiene|esta|estan|devolvi\w*)\b|\bcuant[oa]s (?:rmds?|hay)\b|\b(?:lista|listado|todos los|todas las)\b|\brmds? (?:suspendid|autorizad|ingresad|devuelt|en |por )/;
@@ -229,11 +230,12 @@ const sinRepetir = (notas) => String(notas || '').split('\n').filter((l) => l.tr
 
 async function cargar(contacto) {
   const [c] = await sb(`chatbot_conversaciones?contacto=eq.${enc(contacto)}&select=*`);
-  if (!c || c.huella !== HUELLA) return { paso: 'menu', d: {}, ctx: null };
+  if (!c || c.huella !== HUELLA) return { paso: 'menu', d: {}, ctx: null, aparte: 0 };
   const m = c.mensajes && typeof c.mensajes === 'object' && !Array.isArray(c.mensajes) ? c.mensajes : {};
   const ctx = m.ctx && Date.now() - Number(m.ctx.t || 0) < VIDA_CTX_MS ? m.ctx : null;
-  if (!m.paso || Date.now() - new Date(c.actualizado).getTime() > VIDA_PASO_MS) return { paso: 'menu', d: {}, ctx };
-  return { paso: m.paso, d: m.d || {}, ctx };
+  const aparte = m.aparte || 0;
+  if (!m.paso || Date.now() - new Date(c.actualizado).getTime() > VIDA_PASO_MS) return { paso: 'menu', d: {}, ctx, aparte };
+  return { paso: m.paso, d: m.d || {}, ctx, aparte };
 }
 
 async function guardar(contacto, estado) {
@@ -270,6 +272,8 @@ async function textoMisSolicitudes(contacto) {
   const repetibles = filas.filter((s) => ['documento', 'estado'].includes(s.tipo) && ['ejecutada', 'revisar', 'resuelta', 'cancelada', 'rechazada'].includes(s.estado)).map((s) => s.id);
   const pie = [];
   if (cancelables.length) pie.push(`Para cancelar una que aún no empieza, escriba «cancelar ${cancelables[0]}».`);
+  const contestada = filas.find((s) => s.respuesta_analista);
+  if (contestada) pie.push(`Para contestarle al analista, escriba «responder ${contestada.id}» y su mensaje.`);
   if (repetibles.length) pie.push(`Para pedir de nuevo un documento o estado (por ejemplo si venció el enlace), escriba «repetir ${repetibles[0]}».`);
   return ['Sus últimas solicitudes:', ...lineas, ...(pie.length ? ['', ...pie] : [])].join('\n');
 }
@@ -287,7 +291,8 @@ function ubicacionInput(d) {
   const u = { op_lote: d.op || undefined, etapa: d.etapa || undefined, material: d.material || undefined, rmd: d.rmd || undefined };
   // Sin lote ni material (se dio el código del RMD o se eligió por el nombre): el material del RMD, para ubicarlo en SAP.
   if (!d.op && !d.material && d.fam && d.fam.material) u.material = d.fam.material;
-  if (d.fam && d.fam.desc) u.producto = d.fam.desc.slice(0, 200);
+  const desc = (d.fam && d.fam.desc) || (d.opInfo && d.opInfo.desc);
+  if (desc) u.producto = desc.slice(0, 200);
   if (d.fam && d.fam.planta) u.planta = d.fam.planta;
   return u;
 }
@@ -385,7 +390,7 @@ async function repetirSolicitud(quien, id) {
   if (await excedeLimite(quien)) return { texto: AVISO_LIMITE };
   const input = {
     tipo: s.tipo, prioridad: s.prioridad, resumen: s.resumen, rmd: s.rmd, material: s.material, producto: s.producto, etapa: s.etapa,
-    planta: s.planta, op_lote: s.op_lote, detalle: `Repite la solicitud #${id}. ${s.detalle || ''}`.trim(), cambios: s.cambios,
+    planta: s.planta, op_lote: s.op_lote, detalle: `Repite la solicitud #${id}. ${conHilo(s).detalle}`.trim(), cambios: s.cambios,
   };
   const { solicitud } = await registrarSolicitud(input, quien, `Repite #${id}`);
   const sigue = s.tipo === 'estado' ? 'Le respondo por aquí en 2 a 3 minutos.' : 'Le envío el enlace nuevo por aquí en 2 a 4 minutos.';
@@ -452,6 +457,11 @@ async function resolver(o) {
     } else if (!d.etapa && cands.length > 1) {
       const etapas = new Set(cands.flatMap((c) => c.etapas));
       if (etapas.size > 1) d.opcEtapas = D.ETAPAS.filter((e) => etapas.has(e));
+    } else if (cands.length && !elegidos.length) {
+      // El lote está, pero no con una orden de esa etapa: se dice cuál es y el ejecutor lo busca en «Ver OP».
+      const { op, etapas } = cands[0];
+      d.opInfo = { lote: op.lote, desc: op.desc };
+      notas.push(`El lote ${op.lote || o.op} es de ${op.desc}${etapas.length ? ` y su orden es de ${etapas.join(' o ')}` : ''}. No veo una de ${d.etapa}${d.flujo === 'consulta' ? '' : ': la busco directamente en SAP'}.`);
     }
   } else if (o.material) {
     const etapas = D.etapasDeMaterial(ix, o.material);
@@ -625,7 +635,6 @@ function presentarGrupos(grupos, { elegir: escoger = false } = {}) {
 
 const pedirVarias = (n, total, lectura = 'plantilla') => `Pedir ${lectura === 'pdf' ? `los ${n} PDF` : `las ${n} plantillas`}${n === total ? '' : ' disponibles'}`;
 
-/** Los RMD de una lista por etapa, o por situación del control de cambio. */
 /** Cómo se pide esa misma lista en el explorador del chat web o en Excel, o null si es una lista suelta. */
 const filtroDeLista = (o) => {
   switch (o && o.tipo) {
@@ -637,6 +646,7 @@ const filtroDeLista = (o) => {
   }
 };
 
+/** Los RMD de una lista por etapa, o por situación del control de cambio. */
 function gruposDeFamilias(fams, situacion = '') {
   const grupos = [];
   fams.forEach((f, i) => {
@@ -789,11 +799,12 @@ export async function atender(quien, texto) {
   const est = await cargar(quien.contacto);
   const { paso } = est;
   let { d, ctx } = est;
+  let { aparte } = est; // la solicitud contestada por el analista de la que ya dijo que no estaba hablando
   const x = entender(t), excel = RE_EXCEL.test(plano(t));
 
   const responder = async (nuevoPaso, salida, datosNuevos = d, solicitudes = [], extra = {}) => {
     const c = extra.ctx !== undefined ? extra.ctx : ctx;
-    await guardar(quien.contacto, { paso: nuevoPaso, d: datosNuevos, ctx: c });
+    await guardar(quien.contacto, { paso: nuevoPaso, d: datosNuevos, ctx: c, aparte });
     const r = { texto: salida, solicitudes: solicitudes.filter(Boolean) };
     if (extra.bloques) r.bloques = extra.bloques;
     if (extra.grupo) r.grupo = extra.grupo;
@@ -1327,6 +1338,23 @@ export async function atender(quien, texto) {
     if (x.intencion === 'ayuda' && !elegir(t, 99)) return arrancar('ayuda');
   }
 
+  // ---- lo que le escribe al analista sobre una solicitud que ya tiene ----
+  const alAnalista = async (id, dicho) => {
+    const r = await escribirAlAnalista(quien, id, dicho);
+    return responder('menu', `${r.error || `Se lo envié al analista (solicitud #${id}). Le responderá por aquí.`}\n\n0. Volver al menú`, {}, [r.solicitud]);
+  };
+  if (paso === 'escribir') return x.abortar && t.length < 30 ? responderMenu('otra', 'De acuerdo, lo dejamos ahí.') : alAnalista(d.contesta, t);
+  const escribe = paso !== 'descripcion' && t.match(RE_ESCRIBIR);
+  if (escribe) return escribe[2] ? alAnalista(Number(escribe[1]), escribe[2]) : responder('escribir', `¿Qué le digo al analista sobre la solicitud #${escribe[1]}?\n\n0. Volver al menú`, { contesta: Number(escribe[1]) });
+  if (paso === 'contestar') {
+    const n = elegir(t, 2);
+    if (n === 1 || (!n && x.si && !x.no)) return alAnalista(d.contesta, d.textoLibre);
+    // No era para el analista: se atiende lo que escribió y no se le vuelve a preguntar por esa solicitud.
+    aparte = d.contesta;
+    await guardar(quien.contacto, { paso: 'menu', d: {}, ctx, aparte });
+    return atender(quien, n === 2 || (x.no && t.length < 30) ? d.textoLibre : t);
+  }
+
   // ---- texto libre de la consulta para el analista ----
   if (paso === 'descripcion') {
     if (x.abortar && t.length < 30) return responderMenu('otra', 'De acuerdo, lo dejamos ahí.');
@@ -1357,6 +1385,9 @@ export async function atender(quien, texto) {
     case 'menu': {
       const n = k(OPCIONES_MENU.length);
       if (n) return arrancar(OPCIONES_MENU[n - 1][0]);
+      // El analista le contestó y la dejó abierta: lo que escribe sin pedir nada concreto puede ser para el analista.
+      const s = x.intencion ? null : (await misSolicitudes(quien.contacto, 8)).find((y) => y.respuesta_analista && ['nueva', 'revisar'].includes(y.estado) && y.id !== aparte);
+      if (s) return responder('contestar', lista(`¿Es para el analista, sobre su solicitud #${s.id} (${s.resumen})?`, ['Sí, enviárselo', 'No, es otra cosa']), { contesta: s.id, textoLibre: t });
       return libre();
     }
     case 'faq': {
@@ -1579,7 +1610,7 @@ export async function atender(quien, texto) {
       if (k(1) === 1 || x.si) {
         return registrarYCerrar({ flujo: 'consulta', tema: 4, ...ubicacionDe(d.entendido || {}), op: (d.entendido || {}).lote || '', descripcion: d.textoLibre });
       }
-      return responderMenu();
+      return k(2) || x.no ? responderMenu() : libre();
     }
     default:
       return responderMenu();

@@ -90,6 +90,12 @@ export async function alRegistrar(s) {
   await Promise.allSettled(tareas);
 }
 
+/** Quien pidió le escribió al analista sobre una solicitud que ya tenía. */
+export async function avisarRespuesta(s, texto) {
+  const quien = [s.nombre, s.area].filter(Boolean).join(', ') || s.contacto;
+  return enviarWhatsApp(process.env.CHATBOT_WHATSAPP_ANALISTA, `Solicitud #${s.id} (${s.resumen}). ${quien} escribió:\n${texto}\n\nResponde «responder ${s.id} <texto>» para contestarle, o «resuelta ${s.id}».`);
+}
+
 /** Varias solicitudes registradas juntas: un solo aviso al ejecutor y uno al analista. */
 export async function alRegistrarLote(filas, titulo = '') {
   const tareas = [];

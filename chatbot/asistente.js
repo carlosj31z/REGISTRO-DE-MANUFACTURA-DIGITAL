@@ -5,7 +5,7 @@
 
   const {
     $, leer, guardar, leerJson, guardarJson, el, boton, ico, tesela, pc, quieto, esPc, tactil, pedirApi, ETAPA, oracion, enPlanta, junto, plural, hora, dia,
-    dura, separar, descargar, aviso, avisoCorto, copiar, menu, conMenu, hayMenu, cerrarMenu, resorte, niveles, subirNivel, bajarA, app, pila, abrirHoja,
+    dura, separar, descargar, aviso, quitarAviso, avisoCorto, copiar, menu, conMenu, hayMenu, cerrarMenu, resorte, niveles, subirNivel, bajarA, app, pila, abrirHoja,
     cerrarHoja, cerrarHojas, segmentos, selectorTema, avisaEquipo, interruptorAvisos, estado, titulo, filaAccion, giro,
   } = Comun;
 
@@ -517,6 +517,7 @@
       nueva: [1, 'Con el analista', 'alerta'], lista: [1, 'En cola', 'curso'], ejecutando: [2, 'En SAP', 'curso'], ejecutada: [n, fin, 'ok'],
       resuelta: [n, s.respuesta_analista && tipo === 'consulta' ? 'Respondida' : 'Atendida', 'ok'], revisar: [n - 1, 'La revisa el analista', 'alerta'], rechazada: [n - 1, 'Rechazada', 'error'], cancelada: [0, 'Cancelada', ''],
     }[s.estado] || [0, 'Registrada', 'curso'];
+    if (s.respuesta_analista && ['nueva', 'revisar'].includes(s.estado)) return { tipo, n, actual: n - 1, etiqueta: 'El analista le escribió', tono: 'curso' };
     return { tipo, n, actual, etiqueta, tono };
   }
   function relojSeg(s) {
@@ -568,8 +569,9 @@
         (completa || v.tipo === 'cambio') && pieza('seg-det', v.tipo === 'cambio' && s.detalle === s.titulo ? '' : s.detalle),
         s.estado !== 'cancelada' && el('div', { class: 'avance', 'aria-hidden': 'true' }, Array.from({ length: v.n }, (_, i) => segmento(i, v, s))),
         el('div', 'seg-pie', estado(v.etiqueta, v.tono), el('span', 'reloj', relojSeg(s))),
-        pieza('seg-det', texto), s.respuesta_analista && el('p', 'seg-det voz', s.respuesta_analista),
+        pieza('seg-det', texto), ...(s.hilo || []).map((h) => el('p', `seg-det voz${h.analista ? '' : ' mia'}`, h.texto)), s.respuesta_analista && el('p', 'seg-det voz', s.respuesta_analista),
         el('div', 'seg-acc', enlaces.map((e, i) => descargar(e, enlaces.length > 1 ? `Descargar ${i + 1}` : 'Descargar')),
+          s.respuesta_analista ? boton({ class: 'btn', onclick: () => contestar(s) }, 'Responder') : ['nueva', 'revisar'].includes(s.estado) && boton({ class: 'btn', onclick: () => contestar(s) }, 'Escribir al analista'),
           s.estado === 'ejecutada' && ['documento', 'estado'].includes(v.tipo) && accion('Pedir de nuevo', `repetir ${id}`), ['nueva', 'lista'].includes(s.estado) && accion('Cancelar', `cancelar ${id}`)),
       ].filter(Boolean));
     });
@@ -638,6 +640,7 @@
     if (buscar) explorador.enfocar();
   }
   function abrirSolicitudes() {
+    quitarAviso('solicitudes');
     if (esPc()) return mostrarLateral('solicitudes');
     if (pila.some((c) => c.vista === solicitudes.nodo)) return;
     solicitudes.alAbrir();
@@ -803,9 +806,11 @@
   const avisoEstado = (texto, clase = '') => { $('estado').textContent = texto || 'Documentación Técnica'; $('estado').className = clase; };
   let ocupado = false;
   const enEspera = [];
-  async function enviar(valor, mostrado = valor) {
-    if (ocupado) { enEspera.push([valor, mostrado]); return; }
+  /** para: la solicitud sobre la que se le escribe al analista; sin eso, el mensaje es para el asistente. */
+  async function enviar(valor, mostrado = valor, para = 0) {
+    if (ocupado) { enEspera.push([valor, mostrado, para]); return; }
     ocupado = true;
+    contestar(null);
     inicio.hidden = true; charla.hidden = false;
     vivas.si = false; vivas.nodos.forEach((n) => n.remove());
     const ts = Date.now();
@@ -816,7 +821,7 @@
     const t = setTimeout(() => { puntos = poner(el('div', { class: 'escribiendo', 'aria-label': 'Escribiendo' }, el('i'), el('i'), el('i'))); avisoEstado('Escribiendo…'); bajar(true); }, 260);
     const listo = () => { clearTimeout(t); if (puntos) puntos.remove(); };
     try {
-      const r = await api({ accion: 'mensaje', contacto, texto: valor });
+      const r = para ? await escribirAlAnalista(para, valor) : await api({ accion: 'mensaje', contacto, texto: valor });
       listo(); avisoEstado();
       const antes = charla.childElementCount;
       respuesta(r, true);
@@ -825,7 +830,7 @@
       for (const s of nuevas) segs.set(s.id, { ...segs.get(s.id), ...s });
       const lote = r.grupo && r.grupo.ids.length > 1 ? r.grupo : null;
       if (lote) { ponerTarjeta(nodoLote(lote.titulo, lote.ids)); anotar({ q: 'grupo', titulo: lote.titulo, ids: lote.ids, ts: Date.now() }); }
-      for (const s of nuevas) if (!lote || !lote.ids.includes(s.id)) { ponerTarjeta(nodoSeg(s.id)); anotar({ q: 'seg', id: s.id, ts: Date.now() }); }
+      for (const s of nuevas) if (!(lote && lote.ids.includes(s.id)) && !visibles.some((m) => m.q === 'seg' && m.id === s.id)) { ponerTarjeta(nodoSeg(s.id)); anotar({ q: 'seg', id: s.id, ts: Date.now() }); }
       if (nuevas.length) { guardarSegs(); nuevas.forEach(avisarCambio); solicitudes.pintar(); programar(1500); }
       encuadrar(mia, charla.children[antes]);
     } catch {
@@ -833,7 +838,7 @@
       const f = poner(el('p', { class: 'fallo', role: 'alert' }, 'No se pudo enviar. ', boton({ onclick: () => {
         f.remove(); mia.remove();
         const i = visibles.findIndex((m) => m.ts === ts && m.q === 'yo'); if (i >= 0) visibles.splice(i, 1);
-        recordar(); enviar(valor, mostrado);
+        recordar(); enviar(valor, mostrado, para);
       } }, 'Reintentar')));
       bajar(true);
     } finally {
@@ -841,6 +846,9 @@
       if (enEspera.length) enviar(...enEspera.shift());
     }
   }
+  const escribirAlAnalista = (id, dicho) => api({ accion: 'responder', contacto, id, texto: dicho }).then(
+    (r) => ({ texto: 'Se lo envié al analista. Le responderá por aquí.', solicitudes: [r.solicitud] }),
+    (e) => { if (e.status === 409) return { texto: e.message }; throw e; });
   /** Si la respuesta no cabe, se ve desde su inicio; si cabe, se baja hasta el final. */
   function encuadrar(mia, primero) {
     if (!primero) return;
@@ -897,6 +905,17 @@
   const texto = el('textarea', { id: 'texto', rows: '1', placeholder: 'Escriba lo que necesita', 'aria-label': 'Mensaje', enterkeyhint: 'send', autocomplete: 'off' });
   const botonEnviar = boton({ class: 'enviar', 'aria-label': 'Enviar', 'data-vacio': true, onclick: mandar, onpointerdown: (ev) => ev.preventDefault() }, ico('subir'));
   const botonMas = boton({ class: 'mas', 'aria-label': 'Más opciones', 'aria-haspopup': 'menu', onclick: () => menu(botonMas, ['buscar', 'plantilla', 'pdf', 'habilitar', 'decimales', 'consulta', 'faq'].map((k) => ({ titulo: ACCIONES[k].titulo, tesela: [ACCIONES[k].icono, ACCIONES[k].color], hacer: () => hacerAccion(k) }))) }, ico('mas'));
+  let destino = 0; // la solicitud sobre la que se está escribiendo al analista
+  const contestando = el('div', { class: 'contestando', hidden: true });
+  $('pie').prepend(contestando);
+  function contestar(s) {
+    if (!s && !destino) return;
+    destino = s ? s.id : 0; contestando.hidden = !s;
+    texto.placeholder = s ? 'Escriba su mensaje' : 'Escriba lo que necesita';
+    if (!s) return;
+    contestando.replaceChildren(el('span', '', el('b', '', 'Para el analista'), junto(`Solicitud #${s.id}`, s.titulo)), boton({ class: 'ib', 'aria-label': 'Dejar de escribirle al analista', onclick: () => contestar(null) }, ico('x')));
+    cerrarHojas(); sugerir([]); texto.focus();
+  }
   const sugerencias = el('div', { class: 'flotante sugerencias', role: 'listbox', 'aria-label': 'Sugerencias', hidden: true });
   $('redactor').append(sugerencias, botonMas, el('label', 'campo', texto, botonEnviar));
 
@@ -905,7 +924,7 @@
     const t = texto.value.trim();
     if (!t) return;
     texto.value = ''; ajustarTexto(); sugerir([]);
-    enviar(t);
+    enviar(t, t, destino);
     if (esPc()) texto.focus();
   }
   let elegida = -1, turnoSug = 0, tSug = 0;
@@ -922,7 +941,7 @@
   texto.addEventListener('input', () => {
     ajustarTexto(); clearTimeout(tSug);
     const v = texto.value.trim(), t = ++turnoSug;
-    if (v.length < 3 || v.includes('\n') || v.length > 60) return sugerir([]);
+    if (destino || v.length < 3 || v.includes('\n') || v.length > 60) return sugerir([]);
     tSug = setTimeout(() => consulta({ accion: 'sugerir', texto: v }).then((r) => { if (t === turnoSug && texto.value.trim() === v) sugerir(r.sugerencias || []); }).catch(() => {}), 170);
   });
   texto.addEventListener('keydown', (ev) => {
@@ -954,7 +973,7 @@
       const { solicitudes: lista } = await api({ accion: 'mis_solicitudes', contacto }, 20000);
       for (const n of lista || []) {
         const s = segs.get(n.id), antes = s ? s.estado : '';
-        if (s && ['estado', 'avance', 'aviso', 'respuesta_analista', 'inicio', 'fin', 'producto'].every((k) => s[k] === n[k])) continue;
+        if (s && ['estado', 'avance', 'aviso', 'respuesta_analista', 'inicio', 'fin', 'producto'].every((k) => s[k] === n[k]) && (s.hilo || []).length === (n.hilo || []).length) continue;
         const nueva = { ...s, ...n };
         segs.set(n.id, nueva);
         const respondio = n.respuesta_analista && n.respuesta_analista !== s?.respuesta_analista;
@@ -975,7 +994,7 @@
     const que = junto(s.producto, oracion(s.etapa)) || s.resumen;
     const t = s.respuesta_analista ? 'El analista le respondió' : `${s.titulo || 'Solicitud'}: ${v.etiqueta.toLowerCase()}`;
     if (navigator.vibrate && !document.hidden) navigator.vibrate(12);
-    if (!visible) aviso({ icono: v.tono === 'ok' ? 'check' : 'alerta', color: `var(--${v.tono || 'tenue'})`, titulo: t, texto: que, alTocar: abrirSolicitudes });
+    if (!visible) aviso({ icono: v.tono === 'ok' ? 'check' : 'alerta', color: `var(--${v.tono || 'tenue'})`, titulo: t, texto: que, de: 'solicitudes', alTocar: abrirSolicitudes });
     if (!document.hidden) return;
     sinVer++; document.title = `(${sinVer}) Asistente RMD`;
     if (avisaEquipo()) {
@@ -1028,6 +1047,7 @@
     if (ev.key === 'Escape') {
       if (hayMenu()) cerrarMenu();
       else if (!sugerencias.hidden) sugerir([]);
+      else if (destino && !pila.length) contestar(null);
       else if (explorador.eligiendo()) explorador.elegir(false);
       else if (pila.length) cerrarHoja(pila.at(-1));
       else if (panel) { if (panel.ficha.profunda()) panel.ficha.volver(); else cerrarPanel(); }

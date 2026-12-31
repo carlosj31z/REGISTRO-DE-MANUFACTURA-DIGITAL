@@ -602,6 +602,38 @@ const act = await llamar({ accion: 'actualizar', id: sC.id, estado: 'lista', res
 assert.equal(act.body.solicitud.estado, 'lista'); assert.ok(act.body.solicitud.aprobado_en); assert.equal(act.body.solicitud.respuesta_analista, 'Listo, revisado.');
 assert.equal((await llamar({ accion: 'actualizar', id: sC.id, estado: 'inventado' }, analista)).status, 400);
 
+// Datos con apellido: se guarda el nombre completo
+const dato = charla(); await dato('1 decimal en peso promedio del rmd 2299000007'); await dato('1');
+assert.match(JSON.stringify(ultima().cambios) + ultima().detalle, /peso promedio/i);
+
+// El lote existe, pero su orden es de otra etapa: lo dice y busca en SAP la que se pidió
+const otraEtapa = await charla()('plantilla del lote 2910002 envase');
+assert.match(otraEtapa.texto, /El lote 2910002 es de PARACETAMOL.* y su orden es de ACONDICIONADO/s); assert.match(otraEtapa.texto, /ENVASE/);
+
+// Ida y vuelta con el analista sobre la misma solicitud
+const hv = charla(), responde = (id, respuesta, resto = {}) => llamar({ accion: 'actualizar', id, respuesta, ...resto }, analista);
+await hv('no aparece el botón de firmar en la etapa de envase del lote 2910002');
+const cq = ultima(); assert.ok(['consulta', 'incidencia'].includes(cq.tipo)); assert.ok(cq.id);
+await responde(cq.id, 'Necesito el número del paso, por favor.');
+const mia = async (id = cq.id) => (await pedir('mis_solicitudes', { contacto: hv.contacto })).solicitudes.find((m) => m.id === id);
+assert.equal((await mia()).respuesta_analista, 'Necesito el número del paso, por favor.');
+assert.match((await hv('4.4.11')).texto, /¿Es para el analista/);
+await hv('sí');
+assert.deepEqual((await mia()).hilo.map((h) => [h.analista, h.texto]), [[true, 'Necesito el número del paso, por favor.'], [false, '4.4.11']]);
+assert.ok(!(await mia()).respuesta_analista); assert.equal((await mia()).estado, 'nueva');
+await responde(cq.id, 'Gracias, lo reviso.'); await responde(cq.id, 'Pruebe otra vez.');
+assert.deepEqual((await mia()).hilo.map((h) => h.analista), [true, false, true]);
+await hv(`responder ${cq.id}: sigue igual`);
+assert.equal((await mia()).hilo.at(-1).texto, 'sigue igual'); assert.equal((await mia()).hilo.length, 5);
+assert.equal((await llamar({ accion: 'responder', contacto: hv.contacto, id: cq.id, texto: 'También en el 4.4.12' })).body.solicitud.hilo.at(-1).texto, 'También en el 4.4.12');
+assert.equal((await llamar({ accion: 'responder', contacto: 'web:otra-persona-01', id: cq.id, texto: 'hola' })).status, 409);
+sol().find((s) => s.id === cq.id).estado = 'lista';
+assert.equal((await llamar({ accion: 'responder', contacto: hv.contacto, id: cq.id, texto: 'una más' })).status, 409);
+// Reabrir devuelve el turno al analista sin perder lo que respondió
+await responde(cq.id, 'No corresponde.', { estado: 'rechazada' });
+const re = (await llamar({ accion: 'actualizar', id: cq.id, estado: 'nueva' }, analista)).body.solicitud;
+assert.equal(re.respuesta_analista, null); assert.equal(re.hilo.at(-1).texto, 'No corresponde.');
+
 // Sin datos de SAP el explorador lo dice y no falla
 tablas.rmd_dashboard_kv.length = 0; olvidarDatos();
 for (const accion of ['resumen', 'explorar', 'ficha', 'sugerir', 'exportar']) assert.equal((await pedir(accion, { rmd: '2299000003', texto: 'ambro' })).sinDatos, true, accion);

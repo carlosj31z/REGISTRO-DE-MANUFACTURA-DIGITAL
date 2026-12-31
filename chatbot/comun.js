@@ -112,8 +112,8 @@ const Comun = (() => {
 
   // ---------------------------------------------------------------- avisos, copiar y menú emergente
 
-  function aviso({ icono, color = 'var(--ok)', titulo, texto, alTocar, dura: ms = 7000 }) {
-    const n = el('div', { class: 'aviso', role: alTocar && 'button', tabindex: alTocar && '0' },
+  function aviso({ icono, color = 'var(--ok)', titulo, texto, alTocar, de = '', dura: ms = 7000 }) {
+    const n = el('div', { class: 'aviso', 'data-de': de, role: alTocar && 'button', tabindex: alTocar && '0' },
       tesela(icono, color), el('span', '', el('strong', '', titulo), texto && el('span', '', texto)));
     const irse = () => { clearTimeout(t); n.classList.add('sale'); setTimeout(() => n.remove(), 280); };
     let t = setTimeout(irse, ms), y0 = null;
@@ -125,11 +125,14 @@ const Comun = (() => {
       if (Math.abs(dy) < 8 && alTocar) { irse(); alTocar(); }
     });
     n.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && alTocar) { irse(); alTocar(); } });
+    n.irse = irse;
     $('avisos').append(n);
   }
+  /** Al abrir aquello de lo que avisaba, el aviso sobra. */
+  const quitarAviso = (de) => $('avisos').querySelectorAll(`[data-de="${de}"]`).forEach((n) => n.irse());
   function avisoCorto(texto, icono = 'check') {
     $('avisos').querySelectorAll('.corto').forEach((x) => x.remove());
-    const n = el('div', 'aviso corto', ico(icono), texto);
+    const n = el('div', `aviso corto${icono === 'alerta' ? ' problema' : ''}`, ico(icono), texto);
     $('avisos').append(n);
     setTimeout(() => { n.classList.add('sale'); setTimeout(() => n.remove(), 280); }, 1700);
   }
@@ -404,7 +407,7 @@ const Comun = (() => {
 
   return {
     $, leer, guardar, leerJson, guardarJson, el, boton, ico, tesela, pc, quieto, esPc, tactil, pedirApi,
-    ETAPA, oracion, enPlanta, junto, plural, hora, dia, dura, separar, descargar, aviso, avisoCorto, copiar, menu, conMenu, hayMenu, cerrarMenu,
+    ETAPA, oracion, enPlanta, junto, plural, hora, dia, dura, separar, descargar, aviso, quitarAviso, avisoCorto, copiar, menu, conMenu, hayMenu, cerrarMenu,
     resorte, niveles, subirNivel, bajarA, app, pila, abrirHoja, cerrarHoja, cerrarHojas, segmentos, selectorTema, avisaEquipo, interruptorAvisos, confirmar, estado, titulo, filaAccion, giro,
   };
 })();

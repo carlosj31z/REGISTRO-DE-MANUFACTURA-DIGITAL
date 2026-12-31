@@ -5,7 +5,7 @@
   'use strict';
 
   const {
-    $, leer, guardar, el, boton, ico, tesela, pc, esPc, pedirApi, oracion, enPlanta, junto, hora, dia, dura, separar, descargar, aviso, avisoCorto, copiar,
+    $, leer, guardar, el, boton, ico, tesela, pc, esPc, pedirApi, oracion, enPlanta, junto, hora, dia, dura, separar, descargar, aviso, quitarAviso, avisoCorto, copiar,
     menu, hayMenu, cerrarMenu, pila, abrirHoja, cerrarHoja, segmentos, selectorTema, avisaEquipo, interruptorAvisos, confirmar, estado, titulo, giro,
   } = Comun;
 
@@ -43,6 +43,8 @@
   const contacto = (s) => (s.canal === 'whatsapp' ? s.contacto.replace(/^wa:/, '+') : '');
   const quien = (s) => junto(s.nombre, s.area) || contacto(s) || 'Sin nombre';
   const donde = (s) => s.producto || (s.op_lote ? `Lote ${s.op_lote}` : s.material ? `Material ${s.material}` : s.rmd ? `RMD ${s.rmd}` : '');
+  /** Lo último que escribió quien pidió, si el analista aún no le contesta. */
+  const contesto = (s) => { const u = !s.respuesta_analista && (s.hilo || []).at(-1); return u && !u.analista ? u : null; };
   const preguntas = (s) => ['consulta', 'incidencia'].includes(s.tipo);
 
   /** Cuánto lleva esperando lo pendiente; la hora de lo demás (el día ya está en el título del grupo). */
@@ -85,9 +87,10 @@
   function filaSolicitud(s) {
     const [texto, tono] = ESTADO[s.estado] || [s.estado, ''];
     return boton({ class: 'fila', 'data-id': s.id, 'aria-current': esPc() && s.id === elegida && 'true', onclick: () => abrir(s.id) },
-      el('span', 'fila-cuerpo', el('span', 'fila-titulo', preguntas(s) ? junto(nombreDe(s), donde(s)) : nombreDe(s)), el('span', 'fila-sub', preguntas(s) ? s.detalle : junto(donde(s), oracion(s.etapa))),
+      el('span', 'fila-cuerpo', el('span', 'fila-titulo', preguntas(s) ? junto(nombreDe(s), donde(s)) : nombreDe(s)), el('span', 'fila-sub', contesto(s) ? contesto(s).texto : preguntas(s) ? s.detalle : junto(donde(s), oracion(s.etapa))),
         // En «Por atender» el estado ya lo dice la pestaña: solo se nombra lo que SAP no pudo aplicar.
-        grupo === 'pendientes' && !buscar.value.trim() && s.estado === 'nueva' ? el('span', 'fila-sub', quien(s)) : el('span', 'fila-pie', estado(texto, tono), el('span', '', `· ${quien(s)}`))),
+        grupo === 'pendientes' && !buscar.value.trim() && s.estado === 'nueva' && !contesto(s) && !s.respuesta_analista ? el('span', 'fila-sub', quien(s))
+          : el('span', 'fila-pie', pendiente(s) && contesto(s) ? estado('Le contestó', 'curso') : s.estado === 'nueva' && s.respuesta_analista ? estado('Espera respuesta', '') : estado(texto, tono), el('span', '', `· ${quien(s)}`))),
       el('span', 'fila-hora', cuando(s)), ico('galon', 'galon'));
   }
 
@@ -98,10 +101,10 @@
     Object.values(GRUPOS).forEach(([, estados], i) => { const n = todas.filter((s) => estados.includes(s.estado)).length; cuentas[i].textContent = n && i < 2 ? n : ''; cuentas[i].hidden = !n || i > 1; });
     const porAtender = todas.filter(pendiente).length;
     document.title = porAtender ? `(${porAtender}) Bandeja RMD` : 'Bandeja RMD';
-    const lista = todas.filter((s) => (q ? String(s.id) === q || plano([nombreDe(s), s.resumen, s.detalle, s.rmd, s.op_lote, s.material, s.producto, s.etapa, s.resultado, s.respuesta_analista, quien(s), contacto(s)].join(' ')).includes(q)
+    const lista = todas.filter((s) => (q ? String(s.id) === q || plano([nombreDe(s), s.resumen, s.detalle, s.rmd, s.op_lote, s.material, s.producto, s.etapa, s.resultado, s.respuesta_analista, ...(s.hilo || []).map((h) => h.texto), quien(s), contacto(s)].join(' ')).includes(q)
       : GRUPOS[grupo][1].includes(s.estado)));
     // Se rehace solo si cambió algo a la vista: rehacerla cortaría un toque o el foco del teclado.
-    const firma = JSON.stringify([grupo, q, falla && !cargadaEn, elegida * esPc(), lista.map((s) => [s.id, s.estado, cuando(s)])]);
+    const firma = JSON.stringify([grupo, q, falla && !cargadaEn, elegida * esPc(), lista.map((s) => [s.id, s.estado, cuando(s), s.respuesta_analista, (s.hilo || []).length])]);
     if (firma === firmaLista) return;
     firmaLista = firma;
     if (!lista.length) {
@@ -216,6 +219,7 @@
       if (nueva === firma) return;
       firma = nueva;
       const [et, tono] = ESTADO[s.estado] || [s.estado, ''], lista = cambiosDe(s), r = separar(sinTecnicismos(s.resultado));
+      const turnos = [...(s.hilo || []), ...(s.respuesta_analista ? [{ analista: true, texto: s.respuesta_analista }] : [])];
       const dato = (k, v) => v && el('div', 'dato', el('dt', '', k), el('dd', '', v));
       const tiempo = s.ejecucion_inicio && s.ejecutado_en ? `${dura(Date.parse(s.ejecutado_en) - Date.parse(s.ejecucion_inicio))} en SAP, ${dura(Date.parse(s.ejecutado_en) - Date.parse(s.creado))} en total` : '';
       // El detalle de un documento o de un cambio repite lo que ya se ve en los datos y en los cambios.
@@ -226,7 +230,7 @@
         detalle && titulo(preguntas(s) ? 'Lo que escribió' : 'Detalle'), detalle && el('div', 'grupo', el('p', 'texto-largo', detalle)),
         lista.length && titulo(lista.length > 1 ? 'Cambios pedidos' : 'Cambio pedido'), lista.length && el('div', 'grupo', el('dl', 'datos', lista.map(([p, q]) => dato(/^\d/.test(p) ? `Paso ${p}` : p, q)))),
         s.resultado && titulo('Resultado en SAP'), s.resultado && el('div', 'grupo', el('p', 'texto-largo', r.texto), r.enlaces.length > 0 && el('div', 'seg-acc', r.enlaces.map((e, i) => descargar(e, r.enlaces.length > 1 ? `Descargar ${i + 1}` : 'Descargar')))),
-        s.respuesta_analista && titulo('Respuesta enviada'), s.respuesta_analista && el('div', 'grupo', el('p', 'texto-largo', s.respuesta_analista)),
+        turnos.length && titulo('Conversación'), turnos.length && el('div', 'dichos', turnos.map((h) => el('div', { class: `burbuja ${h.analista ? 'yo' : 'bot'}`, title: h.cuando }, h.texto))),
         titulo('Datos'), el('div', 'grupo', el('dl', 'datos', dato('Pidió', quien(s)), dato('Teléfono', s.nombre || s.area ? contacto(s) : ''), dato('Producto', s.producto), dato('Etapa', oracion(s.etapa)), dato('RMD', s.rmd), dato('Material', s.material),
           dato('Lote u orden', s.op_lote), dato('Planta', s.planta), dato('Aprobó', s.aprobado_por), dato('Tiempo', tiempo))),
         enSap,
@@ -241,7 +245,7 @@
   }
 
   function abrir(id) {
-    elegida = id;
+    elegida = id; quitarAviso(id);
     if (abierta && abierta.id === id) return;
     const d = crearDetalle(id);
     abierta = d;
@@ -273,7 +277,7 @@
   const CUENTA = { nueva: 'por atender', revisar: 'sin aplicar', lista: 'en cola', ejecutando: 'en SAP', ejecutada: 'terminadas', resuelta: 'atendidas', rechazada: 'rechazadas', cancelada: 'canceladas' };
   const segundos = (n) => (n === null || n === undefined ? 'sin datos' : dura(n * 1000));
   function filasDiagnostico(g) {
-    const n = (x) => x.toLocaleString('es-PE'), d = g.datos, viejos = d && d.horas > 72, pe = Object.keys(CUENTA).filter((k) => g.semana.porEstado[k]).map((k) => `${g.semana.porEstado[k]} ${CUENTA[k]}`).join(', ');
+    const n = (x) => x.toLocaleString('es-PE'), d = g.datos, viejos = d && d.horas > 72, pe = Object.keys(CUENTA).filter((k) => g.semana.porEstado[k]).map((k) => `${g.semana.porEstado[k]} ${g.semana.porEstado[k] === 1 ? CUENTA[k].replace(/das$/, 'da') : CUENTA[k]}`).join(', ');
     return [
       ['Motor', `${g.motor === 'claude' ? 'Con IA' : 'Guiado, sin IA de pago'}; ${g.modo === 'automatico' ? 'aplica solo' : 'espera su aprobación'}${g.listo === false ? '. Falta ANTHROPIC_API_KEY en Vercel' : ''}`, g.listo === false],
       ['WhatsApp', g.whatsapp ? 'Conectado' : 'Sin configurar; funciona el chat web'],
@@ -335,14 +339,15 @@
 
   function recibir(r) {
     const antes = new Map(todas.map((s) => [s.id, s]));
-    const nuevas = cargadaEn ? r.solicitudes.filter((s) => pendiente(s) && !(antes.has(s.id) && pendiente(antes.get(s.id)))) : [];
+    const nuevas = cargadaEn ? r.solicitudes.filter((s) => { const a = antes.get(s.id); return pendiente(s) && (!a || !pendiente(a) || (contesto(s) && s.hilo.length > (a.hilo || []).length)); }) : [];
     todas = r.solicitudes; cargadaEn = Date.now(); falla = '';
     pintarLista(); if (abierta) abierta.pintar(); completarDetalle();
     if (nuevas.length) avisarNuevas(nuevas);
   }
   function avisarNuevas(l) {
-    const s = l[0], t = l.length > 1 ? `${l.length} solicitudes nuevas` : s.estado === 'revisar' ? 'No se pudo aplicar sola' : 'Solicitud nueva', d = junto(nombreDe(s), donde(s) || quien(s));
-    aviso({ icono: 'bandeja', color: 'var(--alerta)', titulo: t, texto: d, alTocar: () => abrir(s.id) });
+    const s = l[0], t = l.length > 1 ? `${l.length} solicitudes nuevas` : contesto(s) ? (s.nombre ? `${s.nombre} le contestó` : 'Le contestaron') : s.estado === 'revisar' ? 'No se pudo aplicar sola' : 'Solicitud nueva', d = contesto(s) ? contesto(s).texto : junto(nombreDe(s), donde(s) || quien(s));
+    // La que ya se está viendo se actualiza sola en pantalla.
+    if (document.hidden || !abierta || abierta.id !== s.id) aviso({ icono: 'bandeja', color: 'var(--alerta)', titulo: t, texto: d, de: s.id, alTocar: () => abrir(s.id) });
     if (!document.hidden || !avisaEquipo()) return;
     try { const n = new Notification(t, { body: d, icon: '/chatbot/icono-192.png', tag: `bandeja-${s.id}` }); n.onclick = () => { window.focus(); n.close(); abrir(s.id); }; } catch {}
   }

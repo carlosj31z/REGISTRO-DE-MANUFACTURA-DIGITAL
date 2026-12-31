@@ -1,7 +1,7 @@
 // API del asistente de configuraciones para el chat web (/chatbot/) y la bandeja del analista.
 // POST JSON { accion, ... }. Variables de entorno: ver chatbot/LEEME.md.
 import { atender, reiniciarConversacion, motorListo, MOTOR } from './_chatbot/motor.js';
-import { MODO } from './_chatbot/solicitudes.js';
+import { MODO, conHilo, escribirAlAnalista, reabierta, respuestaDelAnalista } from './_chatbot/solicitudes.js';
 import { sb, enc } from './_chatbot/supabase.js';
 import { despertarEjecutor, enviarWhatsApp, notificarAvance, notificarResultado, repoEjecutor, textoParaPersona, whatsappListo } from './_chatbot/avisos.js';
 import { datosSap, panorama, explorador, exportar, ficha, sugerir, SITUACIONES, ETAPAS } from './_chatbot/datos.js';
@@ -32,15 +32,16 @@ const TERMINADAS = ['ejecutada', 'revisar', 'rechazada', 'resuelta'];
 const DOCUMENTOS = { plantilla: 'Plantilla para Producción', pdf_master: 'PDF del master', estado_rmd: 'Estado en SAP' };
 
 /** Lo que el chat web muestra de una solicitud propia. Al terminar, el mismo texto que recibiría por WhatsApp. */
-function propia(s) {
+function propia(fila) {
+  const s = conHilo(fila);
   const doc = DOCUMENTOS[((s.cambios || [])[0] || {}).accion];
-  const titulo = doc || (s.tipo === 'cambio' && (s.cambios || []).length ? s.resumen : String(s.resumen || '').split(/ - (?:RMD|lote|material) |: /)[0]);
+  const titulo = doc || (s.tipo === 'cambio' ? s.resumen : String(s.resumen || '').split(/ - (?:RMD|lote|material) |: /)[0]);
   const lineas = String(s.detalle || '').split('\n');
   return {
     id: s.id, creado: s.creado, tipo: s.tipo, titulo, resumen: s.resumen, estado: s.estado, rmd: s.rmd || '', producto: s.producto || '', etapa: s.etapa || '',
     lote: s.op_lote || '', material: s.material || '',
-    detalle: doc ? '' : (s.tipo === 'cambio' && (s.cambios || []).length ? lineas.slice(1).map((l) => l.replace(/^- /, '')).join('\n') : s.detalle || ''),
-    respuesta_analista: s.respuesta_analista || '', inicio: s.ejecucion_inicio || null, fin: s.ejecutado_en || null,
+    detalle: doc ? '' : (s.tipo === 'cambio' && lineas.length > 1 ? lineas.slice(1).map((l) => l.replace(/^- /, '')).join('\n') : s.detalle || ''),
+    respuesta_analista: s.respuesta_analista || '', hilo: s.hilo, inicio: s.ejecucion_inicio || null, fin: s.ejecutado_en || null,
     aviso: TERMINADAS.includes(s.estado) ? textoParaPersona(s) : '',
     avance: s.estado === 'ejecutando' ? s.resultado || '' : '',
   };
@@ -115,11 +116,19 @@ export default async function handler(req, res) {
         return res.json({ solicitudes: filas.map(propia) });
       }
 
+      // Le contesta al analista, o le agrega un dato, sobre una solicitud suya.
+      case 'responder': {
+        const contacto = String(b.contacto || ''), texto = String(b.texto || '').trim();
+        if (!texto || !/^web:[\w-]{8,64}$/.test(contacto)) return res.status(400).json({ error: 'Falta el mensaje o el contacto.' });
+        const r = await escribirAlAnalista({ contacto }, Number(b.id) || 0, texto);
+        return r.error ? res.status(409).json({ error: r.error }) : res.json({ solicitud: propia(r.solicitud) });
+      }
+
       // ---- bandeja del analista ----
       case 'bandeja': {
         if (!esAnalista(req)) return res.status(401).json({ error: 'Clave de analista incorrecta.' });
         const filas = await sb('chatbot_solicitudes?select=*&order=id.desc&limit=200');
-        return res.json({ solicitudes: filas, modo: MODO });
+        return res.json({ solicitudes: filas.map(conHilo), modo: MODO });
       }
 
       case 'actualizar': {
@@ -130,7 +139,11 @@ export default async function handler(req, res) {
           if (!ESTADOS.includes(b.estado)) return res.status(400).json({ error: 'Estado no válido.' });
           cambios.estado = b.estado;
         }
-        if (typeof b.respuesta === 'string' && b.respuesta.trim()) cambios.respuesta_analista = b.respuesta.trim();
+        const respuesta = typeof b.respuesta === 'string' ? b.respuesta.trim() : '';
+        if (respuesta || b.estado === 'nueva') {
+          const [antes] = await sb(`chatbot_solicitudes?id=eq.${id}&select=detalle,respuesta_analista`);
+          Object.assign(cambios, respuesta ? respuestaDelAnalista(antes || {}, respuesta) : reabierta(antes || {}));
+        }
         if (b.estado === 'lista') {
           cambios.aprobado_por = String(b.analista || 'analista');
           cambios.aprobado_en = new Date().toISOString();
@@ -139,9 +152,9 @@ export default async function handler(req, res) {
         if (!s) return res.status(404).json({ error: 'No existe la solicitud.' });
         if (b.estado === 'lista') await despertarEjecutor().catch(() => {});
         if (cambios.respuesta_analista && s.canal === 'whatsapp') {
-          await enviarWhatsApp(s.contacto.replace(/^wa:/, ''), `Documentación Técnica, sobre su solicitud #${s.id}: ${cambios.respuesta_analista}`);
+          await enviarWhatsApp(s.contacto.replace(/^wa:/, ''), `Documentación Técnica, sobre su solicitud #${s.id}: ${cambios.respuesta_analista}\n\nPara contestarle escriba «responder ${s.id}» y su mensaje.`);
         }
-        return res.json({ solicitud: s });
+        return res.json({ solicitud: conHilo(s) });
       }
 
       // Salud del asistente para la bandeja: configuración, datos de SAP, cola y última ejecución. Sin datos personales.

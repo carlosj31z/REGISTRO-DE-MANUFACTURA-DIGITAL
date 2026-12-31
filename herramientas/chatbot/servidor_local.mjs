@@ -2,8 +2,9 @@
 //   node herramientas/chatbot/servidor_local.mjs [--simulado [--datos | --demo [--copias n]] [--bandeja] [--ejecutor]] [--puerto 3000]
 // Con --simulado no hace falta ninguna clave (Supabase en memoria). --datos carga los pocos RMD de prueba que usan las
 // pruebas automáticas y --demo un maestro inventado más grande, para ver el explorador lleno (--copias lo multiplica).
-// --ejecutor imita al ejecutor de GitHub Actions (toma las solicitudes «lista», avisa el avance y las termina), para ver el
-// seguimiento en vivo del chat; --bandeja deja solicitudes en todos los estados. Sin --simulado usa las variables de entorno reales.
+// --ejecutor imita al ejecutor de GitHub Actions, para ver el seguimiento en vivo del chat: toma las solicitudes «lista»,
+// avisa el avance y las termina (un paso que empieza con 9 falla). --bandeja deja solicitudes en todos los estados.
+// Sin --simulado usa las variables de entorno reales.
 // Abre http://localhost:3000/asistente (bandeja: http://localhost:3000/chatbot/index.html#analista=analista)
 import http from 'node:http';
 import fs from 'node:fs';
@@ -28,11 +29,11 @@ if (process.argv.includes('--simulado')) {
           Object.assign(s, { estado: 'ejecutando', ejecucion_inicio: new Date().toISOString(),
             resultado: `Ubiqué el RMD ${s.rmd || '2202609013'} v8 Autorizado: PRODUCTO PRUEBA 500MG TAB GRANEL. Estoy preparando lo pedido.` });
         } else if (s.estado === 'ejecutando' && ahora - Date.parse(s.ejecucion_inicio) > 9000) {
-          const doc = s.tipo === 'documento';
-          Object.assign(s, { estado: 'ejecutada', ejecutado_en: new Date().toISOString(),
-            resultado: doc ? 'Plantilla lista: https://ejemplo.supabase.co/storage/v1/object/sign/chatbot-archivos/plantilla.html?token=x'
+          const falla = (s.cambios || []).find((c) => /^9\./.test(c.numero || '')), rmd = `RMD ${s.rmd || '2202609013'} v8 Autorizado (${s.producto || 'PRODUCTO PRUEBA 500MG TAB GRANEL'})`;
+          Object.assign(s, { estado: falla ? 'revisar' : 'ejecutada', ejecutado_en: new Date().toISOString(),
+            resultado: s.tipo === 'documento' ? 'Plantilla lista: https://ejemplo.supabase.co/storage/v1/object/sign/chatbot-archivos/plantilla.html?token=x'
               : s.tipo === 'estado' ? 'El RMD 2202609013 está en la versión 8 (Autorizado), autorizada el 10/12/2026.'
-                : 'RMD 2202609013 v8 Autorizado.\n ✓ 1. Paso 4.4.11: se quitó la casilla Estado CC [ok]\nActualizado en línea.' });
+                : falla ? `${rmd}.\nNo se pudo aplicar solo:\n ✗ 1. ${falla.accion}: no existe el paso ${falla.numero} en ese RMD [error]` : `${rmd}.\n ✓ 1. quitar_cc: paso 4.4.11, se quitó la casilla Estado CC [ok]\nActualizado en línea.` });
         }
       }
     }, 1000);
