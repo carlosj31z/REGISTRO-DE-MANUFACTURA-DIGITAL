@@ -9,7 +9,7 @@ import { entender } from './_chatbot/entender.js';
 
 export const config = { maxDuration: 60 };
 
-const ESTADOS = ['nueva', 'lista', 'ejecutando', 'ejecutada', 'revisar', 'rechazada', 'resuelta', 'cancelada'];
+const ESTADOS = ['nueva', 'lista', 'ejecutando', 'ejecutada', 'corregir', 'revisar', 'rechazada', 'resuelta', 'cancelada'];
 
 function esAnalista(req) {
   const clave = process.env.CHATBOT_CLAVE_ANALISTA;
@@ -28,8 +28,8 @@ const corto = (v, max = 80) => (typeof v === 'string' || typeof v === 'number' ?
 const entero = (v, min, max, defecto) => (Number.isInteger(v) ? Math.min(max, Math.max(min, v)) : defecto);
 
 const COLUMNAS_PROPIAS = 'id,creado,tipo,resumen,estado,rmd,producto,etapa,op_lote,material,detalle,cambios,resultado,respuesta_analista,ejecucion_inicio,ejecutado_en';
-const TERMINADAS = ['ejecutada', 'revisar', 'rechazada', 'resuelta'];
-const DOCUMENTOS = { plantilla: 'Plantilla para Producción', pdf_master: 'PDF del master', estado_rmd: 'Estado en SAP' };
+const TERMINADAS = ['ejecutada', 'corregir', 'revisar', 'rechazada', 'resuelta'];
+const DOCUMENTOS = { plantilla: 'Plantilla para Producción', pdf_master: 'PDF del master', estado_rmd: 'Estado en SAP', revisar_paso: 'Revisión del paso' };
 
 /** Lo que el chat web muestra de una solicitud propia. Al terminar, el mismo texto que recibiría por WhatsApp. */
 function propia(fila) {
@@ -41,6 +41,7 @@ function propia(fila) {
     id: s.id, creado: s.creado, tipo: s.tipo, titulo, resumen: s.resumen, estado: s.estado, rmd: s.rmd || '', producto: s.producto || '', etapa: s.etapa || '',
     lote: s.op_lote || '', material: s.material || '',
     detalle: doc ? '' : (s.tipo === 'cambio' && lineas.length > 1 ? lineas.slice(1).map((l) => l.replace(/^- /, '')).join('\n') : s.detalle || ''),
+    opciones: s.estado === 'corregir' ? (((s.cambios || []).find((c) => c.error) || {}).opciones || []).map((o) => o.num) : undefined,
     respuesta_analista: s.respuesta_analista || '', hilo: s.hilo, inicio: s.ejecucion_inicio || null, fin: s.ejecutado_en || null,
     aviso: TERMINADAS.includes(s.estado) ? textoParaPersona(s) : '',
     avance: s.estado === 'ejecutando' ? s.resultado || '' : '',

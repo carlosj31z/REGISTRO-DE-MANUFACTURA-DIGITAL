@@ -31,9 +31,13 @@ const RE_ANTES_PRED = /(?:\b(?:a|al|sea|por|es|con|el|como|desde)|[:=])\s*(?:(?:
 const RE_DOSIS = /^\d+(?:MG|MCG|G|GR|KG|ML|L|LT|UI|CC|CM|MM|M|H|HR|HRS|MIN|SEG|RPM|TAB|CAP|AMP|SOB)$/;
 // Pasos en paralelo: que dependan del mismo paso anterior (no uno del otro).
 const RE_PARALELO = /\b(en |el |los |pasos? )?paralel\w*|\bpredecesor\w* (en )?comun\b|\bal mismo tiempo\b|\bsimultane\w*/;
-// Cambiar el tipo de dato («habilitar el paso a texto para ingresar…»): lo hace el analista.
+// Cambiar el tipo de dato («habilitar el paso a texto para ingresar…»): es contenido del RMD, va en la plantilla.
+// «No se activa», «no me deja registrar»: falta saber la causa.
+const RE_NO_ACTIVA = /\bno (?:me |nos )?se (?:me |nos )?(?:activ|habilit)\w*|\bno (?:me |nos )?(?:deja|permite|dejan) (?:registrar|anotar|llenar|firmar|ingresar|marcar)|\bno (?:puedo|podemos) (?:registrar|anotar|llenar|firmar|marcar)|\b(?:esta|sale|aparece) (?:bloquead|inactiv|deshabilitad)\w*/;
 const RE_TIPO_DATO = /\b(a|como|tipo) (texto|numero|numerico|fecha|hora|lista)\b|\btipo de dato\b|\bcambiar (el )?tipo\b/;
-// Unidad del dato («con unidad de %»): el ejecutor no la cambia; va al analista.
+// Lo que cambia el contenido del RMD y no se corrige en la versión en uso: rangos, textos, equipos, pasos nuevos.
+export const RE_CONTENIDO = /\brangos?\b|\b(?:agreg|anad|cre|retir|elimin|quit|cambi|reemplaz|modific|correg|corrij|aument|incluy|inclu)\w* (?:(?:el|la|los|las|un|una|unos|otro|otra|este|ese|al|de|del|nuevo|nueva) )*(?:pasos?|textos?|equipos?|utensilios?|unidad(?:es)?|insumos?)\b|\bfalta (?:un |el |agregar )?(?:paso|equipo)\b|\btipo de dato\b/;
+// Unidad del dato («con unidad de %»): va en la plantilla, no se cambia desde aquí.
 const RE_UNIDAD = /\bunidad\w*\b[^.\n]{0,20}?(%|porcentaje|\b[a-z]{1,4}\b)|\bcon (el )?(%|porcentaje)|\ben (%|porcentaje)\b/;
 
 // Una falla del portal contada con sus palabras («no aparece el botón», «se quedó cargando»): la ve el analista.
@@ -41,7 +45,7 @@ export const RE_FALLA = /\bno (?:me |nos |le |se )*(?:aparec\w*|sale|salen|carg\
 
 // Parámetros que se miden en el proceso: en un pedido de decimales sin número de paso, lo que se quiere cambiar.
 const RE_PARAMETRO = /\b(peso|espesor|dureza|friabilidad|desintegracion|diametro|longitud|ancho|altura|volumen|densidad|viscosidad|ph|temperatura|humedad|presion|fuerza|torque|velocidad|tiempo|rendimiento|merma|contenido|concentracion|conductividad|turbidez|cantidad)\b(?:\s+(?:promedio|medi[oa]|net[oa]|brut[oa]|unitari[oa]|individual|teoric[oa]|real|total|parcial|inicial|final|minim[oa]|maxim[oa]|relativ[oa]|aparente|especific[oa]))?(?:\s+(?:de(?:l)?|de la)\s+(?!lote|material|rmd|orden|producto|paso|item|la etapa|etapa|envase|fabricacion|acondicionado|recubrimiento)[a-zñ]+)?/g;
-const parametrosDe = (c) => {
+export const parametrosDe = (c) => {
   const out = [];
   for (const m of c.matchAll(RE_PARAMETRO)) if (!out.includes(m[0])) out.push(m[0]);
   return out.slice(0, 6);
@@ -74,6 +78,7 @@ const REGLAS = [
   ['consulta', 5, RE_FALLA],
   ['consulta', 3, /\b(analista|hablar con|comunicar(me)? con|una persona|llamar)\b/],
   ['consulta', 3, /\b(tengo|tenemos|quiero|quisiera|necesito)( hacer(le|les)?)?( una| unas| algunas)? (duda|consulta|pregunta)s?\b/],
+  ['consulta', 4, RE_CONTENIDO],
   ['consulta', 2, /\b(agregar|anadir|crear|falta) (un |el |los )?paso\w*|\bcambiar (el )?texto\b|\brango\b|\bversion nueva\b|\bnueva version\b/],
   ['ayuda', 6, /^(ayuda|help|\?+|opciones)$|\bque (puedes|puede|sabes|sabe) hacer\b|\bcomo (funciona|te uso|lo uso|se usa)\b|\b(en )?que me (puedes|puede) ayudar\b/],
   ['explorar', 5, /\b(buscar|busca|busque|buscame|ficha|explorar|presentaciones|todos los rmd|que (rmd )?(hay|tiene|tienen) de)\b/],
@@ -183,7 +188,7 @@ export function entender(texto) {
   const unidad = (c.match(RE_UNIDAD) || [])[0] ? ((crudo.match(/%/) && '%') || (c.match(/\bunidad\w* (?:de |en |a )?([a-z%]{1,12})\b/) || [])[1] || 'otra') : '';
   return {
     intencion, puntaje, segunda, lote, material, rmd, idSolicitud, sueltos, etapa: etapaDe(crudo), numeros: objetivo, predNum, que, decimal,
-    paralelo, tipoDato: RE_TIPO_DATO.test(c), unidad, cc: codigoCcDe(crudo), parametros: intencion === 'decimales' ? parametrosDe(c) : [],
+    paralelo, noActiva: RE_NO_ACTIVA.test(c), tipoDato: RE_TIPO_DATO.test(c), unidad, cc: codigoCcDe(crudo), parametros: intencion === 'decimales' || RE_NO_ACTIVA.test(c) ? parametrosDe(c) : [],
     saludo: RE_SALUDO.test(p) || RE_SALUDO.test(c), gracias: RE_GRACIAS.test(c), despedida: RE_DESPEDIDA.test(c),
     si: RE_SI.test(p), no: RE_NO.test(p) && !RE_SI.test(p), abortar: RE_ABORTAR.test(p), correccion: RE_CORRECCION.test(p),
     pregunta: RE_PREGUNTA.test(crudo.trim()) || RE_PREGUNTA.test(p), corregido: c,

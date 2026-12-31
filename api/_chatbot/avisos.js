@@ -44,10 +44,12 @@ export async function despertarEjecutor() {
 }
 
 export function lineaCambio(c) {
-  if (c.numero) {
-    if (c.accion === 'quitar_cc') return `- Paso ${c.numero} → quitar la casilla Estado CC (lo registra Producción)`;
-    if (c.accion === 'configurar_decimal') return `- Paso ${c.numero} → ${c.decimal} decimales`;
-    return `- Paso ${c.numero} → ${c.sin_predecesor ? 'sin predecesor' : `depende del ${c.predecesor_numero}`}`;
+  if (c.numero || c.nombre) {
+    const paso = c.numero || `«${c.nombre}»`;
+    if (c.accion === 'revisar_paso') return `- Paso ${paso} → revisar por qué no se activa`;
+    if (c.accion === 'quitar_cc') return `- Paso ${paso} → quitar la casilla Estado CC (lo registra Producción)`;
+    if (c.accion === 'configurar_decimal') return `- Paso ${paso} → ${c.decimal} decimales`;
+    return `- Paso ${paso} → ${c.sin_predecesor ? 'sin predecesor' : `depende del ${c.predecesor_numero}`}`;
   }
   const paso = [c.paso && `«${c.paso}»`, c.orden_paso && `#${c.orden_paso}`].filter(Boolean).join(' ');
   if (c.accion === 'cambiar_predecesor') {
@@ -124,11 +126,23 @@ export function motivoSimple(resultado) {
   return linea.length <= 200 ? linea.replace(/\.$/, '') : '';
 }
 
+/** Lo que se pidió por su nombre, con el paso que resultó ser. */
+const pasosHallados = (s) => (s.cambios || []).filter((c) => c.nombre && c.numero).map((c) => `. «${c.nombre}» es el paso ${c.numero}`).join('');
+
+/** Un dato del pedido no cuadra con el RMD: qué pasó, los pasos entre los que elegir y cómo corregirlo. */
+function textoCorregir(s) {
+  const motivo = motivoSimple(s.resultado) || 'un dato no cuadra con el RMD en SAP', f = (s.cambios || []).find((c) => c.error);
+  const opciones = ((f && f.opciones) || []).map((o) => `\n${o.num} ${o.texto}`).join('');
+  const como = f ? `Escriba el número correcto${opciones ? '' : ' del paso, como aparece en el registro,'} y lo hago enseguida.` : `Escriba «corregir ${s.id}» con el lote, el material o la etapa correcta.`;
+  return `Su solicitud #${s.id} necesita que confirme un dato: ${motivo}.${opciones}\n${como}`;
+}
+
 /** Lo que se le dice a quien pidió cuando el ejecutor termina (también lo muestra el chat web). */
 export function textoParaPersona(s) {
   const ok = s.estado === 'ejecutada';
   if (ok && (s.tipo === 'estado' || s.tipo === 'documento')) return `Solicitud #${s.id}. ${s.resultado || s.resumen}`;
-  if (ok) return `Listo: su solicitud #${s.id} ya se aplicó en SAP${s.rmd ? ` (RMD ${s.rmd})` : ''} y se actualizó el RMD en línea. ${s.resumen}`;
+  if (ok) return `Listo: su solicitud #${s.id} ya se aplicó en SAP${s.rmd ? ` (RMD ${s.rmd})` : ''} y se actualizó el RMD en línea. ${s.resumen}${pasosHallados(s)}`;
+  if (s.estado === 'corregir') return textoCorregir(s);
   if (s.estado === 'resuelta') return `El analista de Documentación Técnica dio por atendida su solicitud #${s.id}. ${s.resumen}`;
   if (s.estado === 'rechazada') return `El analista de Documentación Técnica no pudo atender su solicitud #${s.id}. ${s.resumen}`;
   if (s.estado !== 'revisar') return `Su solicitud #${s.id} necesita que la revise el analista de Documentación Técnica; le escribirá por aquí. ${s.resumen}`;
@@ -152,7 +166,7 @@ export async function notificarResultado(id) {
   const aPersona = textoParaPersona(s);
   const tareas = [];
   if (s.canal === 'whatsapp') tareas.push(enviarWhatsApp(s.contacto.replace(/^wa:/, ''), aPersona));
-  if (process.env.CHATBOT_WHATSAPP_ANALISTA) {
+  if (process.env.CHATBOT_WHATSAPP_ANALISTA && s.estado !== 'corregir') { // falta un dato de quien pidió: no es para el analista
     tareas.push(enviarWhatsApp(process.env.CHATBOT_WHATSAPP_ANALISTA, `Solicitud #${s.id}: ${s.estado.toUpperCase()}\n${s.resultado || ''}`));
   }
   await Promise.allSettled(tareas);

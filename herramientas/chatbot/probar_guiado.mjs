@@ -175,7 +175,7 @@ assert.match(r.texto, /Entendí 2 cambios[\s\S]*- Paso 4\.4\.10: [^\n]*4\.4\.9\n
 
 // Decimales por el nombre del parámetro, como los pide Calidad en Proceso
 r = await decir.seguidos('0', 'cambiar decimales del espesor a 1 con unidad de %, material 3000123 envase');
-assert.match(r.texto, /Material 3000123, ENVASE\n- Parámetro «espesor»: 1 decimal\n- Unidad de medida %: la revisa el analista/);
+assert.match(r.texto, /Material 3000123, ENVASE\n- Dato «espesor»: 1 decimal\n- Unidad de medida \(%\): esa no se cambia por aquí/);
 await decir('1'); assert.match(JSON.stringify(ultima().cambios) + ultima().detalle, /espesor/i);
 
 // Correcciones escritas en el resumen
@@ -399,6 +399,8 @@ r = await decir('1'); assert.match(r.texto, /¿Qué necesita del lote 8888888\?/
 // Una consulta con el RMD ubicado: va con el producto, para que el analista no tenga que buscarlo
 decir = charla();
 r = await decir('el rango del paso 4.4.10 está mal en gel demo envase, dice 20 a 30 y debe decir 25 a 35');
+assert.match(r.texto, /se proponen en la plantilla[\s\S]*GEL DEMO 30G TUB[\s\S]*1\. Pedir la plantilla para proponer el cambio\n2\. Enviárselo al analista/);
+r = await decir('2');
 assert.match(r.texto, /Registré su solicitud #\d+[\s\S]*analista/);
 assert.equal(ultima().estado, 'nueva'); assert.match(`${ultima().resumen} ${ultima().producto}`, /GEL DEMO 30G TUB/);
 
@@ -515,12 +517,13 @@ decir = charla();
 r = await decir('que el 4.4.20 dependa del 4.4.15 en ambroxol jarabe acondicionado');
 assert.match(r.texto, /RMD 2299000086 - AMBROXOL 30 MG\/5 ML JBE X 120 ML, ACONDICIONADO[^\n]*\n- Paso 4\.4\.20: que se pueda registrar desde el paso 4\.4\.15/);
 r = await charla()('poner 2 decimales al espesor de ibuprofeno 400 recubrimiento');
-assert.match(r.texto, /IBUPROFENO 400 MG TAB REC GRANEL, RECUBRIMIENTO[^\n]*\n- Parámetro «espesor»: 2 decimales/);
+assert.match(r.texto, /IBUPROFENO 400 MG TAB REC GRANEL, RECUBRIMIENTO[^\n]*\n- Dato «espesor»: 2 decimales/);
 decir = charla();
 r = await decir('necesito que me habiliten el paso 4.4.7 y el 4.4.8 a produccion porque calidad no viene, ambroxol jarabe acondicionado');
 assert.match(r.texto, /- Pasos 4\.4\.7 y 4\.4\.8: que los registre Producción/);
 decir = charla();
 r = await decir('el rango del paso 4.4.10 está mal en oxido de zinc unguento envase, dice 20 a 30 y debe decir 25 a 35');
+r = await decir('2');
 assert.match(r.texto, /Registré su solicitud #\d+/); assert.equal(ultima().estado, 'nueva'); assert.match(`${ultima().resumen} ${ultima().producto}`, /OXIDO DE ZINC/);
 
 // Cambia de pedido a mitad de camino: se atiende el nuevo
@@ -589,6 +592,69 @@ assert.match(de(sC).aviso, /no se pudo completar sola: no hay un paso 4\.4\.11 e
 assert.doesNotMatch(JSON.stringify(mis), /confirmado en Ver OP|✗|\[error\]/);
 assert.deepEqual((await pedir('mis_solicitudes', { contacto: 'web:otra-persona-01' })).solicitudes, []);
 assert.equal((await llamar({ accion: 'mis_solicitudes', contacto: 'x' })).status, 400);
+
+// Pedido por el nombre del dato: va directo a SAP; si hay varios pasos con ese nombre, se elige y sigue solo
+decir = charla();
+r = await decir('peso promedio con 1 decimal, rmd 2299000003'); assert.match(r.texto, /Dato «peso promedio»: 1 decimal/);
+await decir('1'); const sN = ultima();
+assert.equal(sN.estado, 'lista'); assert.deepEqual(sN.cambios, [{ accion: 'configurar_decimal', nombre: 'peso promedio', decimal: 1 }]);
+const faltaDato = (s, error, opciones = [], campo = 'numero') => Object.assign(s, {
+  estado: 'corregir', cambios: s.cambios.map((c, i) => (i ? c : { ...c, error, campo, opciones })), resultado: `RMD 2299000003 v4.\nNo se pudo aplicar solo:\n ✗ 1. paso: ${error} [error]` });
+faltaDato(sN, 'hay 2 pasos con «peso promedio»', [{ num: '4.4.9.1', texto: 'PESO PROMEDIO INICIAL' }, { num: '4.4.12', texto: 'PESO PROMEDIO FINAL' }]);
+const vista = (await pedir('mis_solicitudes', { contacto: decir.contacto })).solicitudes[0];
+assert.match(vista.aviso, /necesita que confirme un dato: hay 2 pasos con «peso promedio»\.\n4\.4\.9\.1 PESO PROMEDIO INICIAL\n4\.4\.12 PESO/); assert.deepEqual(vista.opciones, ['4.4.9.1', '4.4.12']);
+assert.doesNotMatch(vista.aviso, /analista/);
+r = await decir('mis solicitudes'); assert.match(r.texto, new RegExp(`falta un dato suyo[\\s\\S]*«corregir ${sN.id}»`));
+r = await decir(`corregir ${sN.id}`); assert.match(r.texto, /Hay 2 pasos con «peso promedio»\. ¿Cuál es el paso que va con 1 decimal\?[^\n]*\n1\. 4\.4\.9\.1/);
+r = await decir('2'); assert.match(r.texto, /Corregido\.[\s\S]*- Paso 4\.4\.12: 1 decimal/);
+await decir('1'); assert.equal(sN.estado, 'cancelada'); assert.match(sN.resultado, new RegExp(`sigue como #${ultima().id}`));
+assert.equal(ultima().estado, 'lista'); assert.deepEqual(ultima().cambios, [{ accion: 'configurar_decimal', numero: '4.4.12', decimal: 1 }]);
+// Basta con escribir el número; los demás cambios del pedido se conservan
+decir = charla();
+await decir('habilitar para produccion el 4.4.99 y 2 decimales en el 4.4.13.1 del rmd 2299000003'); await decir('1'); const sP = ultima();
+faltaDato(sP, 'no hay un paso 4.4.99 en este RMD');
+r = await decir('4.4.11'); assert.match(r.texto, /- Paso 4\.4\.11: que lo registre Producción[^\n]*\n- Paso 4\.4\.13\.1: 2 decimales/);
+r = await decir('1'); assert.equal(ultima().estado, 'lista'); assert.equal(ultima().cambios.length, 2); assert.ok(!JSON.stringify(ultima().cambios).includes('error'));
+r = await decir(`corregir ${sP.id}`); assert.match(r.texto, /no necesita correcciones/);
+// El predecesor que no existe
+await decir('que el 4.4.20 se registre desde el 4.4.15, rmd 2299000003'); await decir('1'); const sQ = ultima();
+faltaDato(sQ, 'no hay un paso 4.4.15 que pueda quedar como predecesor', [], 'predecesor_numero');
+r = await decir(`corregir ${sQ.id}: 4.4.14`); assert.match(r.texto, /Paso 4\.4\.20: que se pueda registrar desde el paso 4\.4\.14/);
+// No cuadró el lote o la etapa
+decir = charla();
+await decir('plantilla del lote L9999Z, envase'); const sL = ultima();
+Object.assign(sL, { estado: 'corregir', resultado: 'Lote L9999Z: no se encontró en ENVASE.' });
+r = await decir(`corregir ${sL.id} etapa fabricacion`); assert.equal(ultima().etapa, 'FABRICACION'); assert.equal(ultima().op_lote, 'L9999Z'); assert.equal(sL.estado, 'cancelada');
+const sL2 = ultima(); Object.assign(sL2, { estado: 'corregir', resultado: 'Lote L9999Z: no se encontró.' });
+r = await decir(`corregir ${sL2.id}`); assert.match(r.texto, /No lo pude ubicar en SAP: Lote L9999Z: no se encontró\.[\s\S]*¿Cómo ubico el RMD\?/);
+r = await decir('lote L8888Z envase'); assert.equal(ultima().op_lote, 'L8888Z'); assert.equal(sL2.estado, 'cancelada');
+assert.match(await decir(`cancelar ${ultima().id}`).then((y) => y.texto), /cancelé/);
+
+// Cada dato con sus decimales, también por su nombre
+for (const [pide, dice] of [
+  ['dureza con 1 decimal y espesor con 2 decimales', /Dato «dureza»: 1 decimal\n- Dato «espesor»: 2 decimales/],
+  ['2 decimales en el espesor y 3 en la dureza', /Dato «espesor»: 2 decimales\n- Dato «dureza»: 3 decimales/],
+  ['peso promedio, dureza y espesor con 2 decimales', /Datos «peso promedio», «dureza» y «espesor»: 2 decimales/],
+  ['2 decimales en el 4.4.13.1 y 1 decimal en el espesor', /Paso 4\.4\.13\.1: 2 decimales\n- Dato «espesor»: 1 decimal/],
+]) { r = await charla()(`${pide}, rmd 2299000003`); assert.match(r.texto, dice); }
+for (const pide of ['retirar el equipo balanza del rmd 2299000003 porque ya no se usa', 'quitar el paso 4.4.20 del rmd 2299000003 porque se repite', 'agregar un paso al rmd 2299000003']) {
+  r = await charla()(pide); assert.match(r.texto, /1\. Pedir la plantilla para proponer el cambio|en un solo mensaje/);
+}
+
+// «No se activa el paso»: se revisa en SAP y el arreglo se pide sin repetir el RMD
+decir = charla();
+r = await decir('no se activa el paso 4.4.18 del rmd 2299000003'); assert.match(r.texto, /Reviso en SAP cómo está configurado/);
+assert.equal(ultima().estado, 'lista'); assert.equal(ultima().tipo, 'estado'); assert.deepEqual(ultima().cambios, [{ accion: 'revisar_paso', numero: '4.4.18' }]);
+r = await decir('habilitar el 4.4.18 para Producción'); assert.match(r.texto, /Resumen:\nRMD 2299000003[\s\S]*Paso 4\.4\.18: que lo registre Producción/);
+decir = charla();
+r = await decir('no me deja registrar en el lote 2910002 acondicionado'); assert.match(r.texto, /número del paso/);
+r = await decir('4.4.11'); assert.equal(ultima().cambios[0].accion, 'revisar_paso'); assert.equal(ultima().op_lote, '2910002');
+assert.equal((await pedir('mis_solicitudes', { contacto: decir.contacto })).solicitudes[0].titulo, 'Revisión del paso');
+
+// Un cambio de contenido: se responde por dónde va y se prepara la plantilla de ese RMD
+r = await charla()('hay que agregar un paso de limpieza al final del rmd 2299000003, por favor'); assert.match(r.texto, /entran en una versión nueva/);
+decir = charla(); await decir('hay que cambiar el texto del paso 4.4.7 del rmd 2299000003 porque está mal escrito');
+await decir('1'); assert.equal(ultima().cambios[0].accion, 'plantilla'); assert.equal(ultima().rmd, '2299000003');
 
 // Bandeja del analista: solo con su clave
 const analista = { 'x-clave-analista': 'analista' };

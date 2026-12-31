@@ -9,19 +9,23 @@ export const ACCIONES_AUTOMATICAS = ['cambiar_predecesor', 'configurar_decimal',
 // Número del paso como lo ve Producción en el registro: 4.4.11 (paso) o 4.4.11.1 (proceso menor).
 const NUM_PASO = /^\d{1,2}(\.\d{1,3}){2,3}$/;
 const esPM = (n) => String(n).split('.').length === 4;
-// Pedidos de solo lectura que el ejecutor atiende en SAP (no escriben nada): estado del RMD, plantilla y PDF del master.
-export const ACCIONES_LECTURA = { estado_rmd: 'estado', plantilla: 'documento', pdf_master: 'documento' };
+// Pedidos de solo lectura que el ejecutor atiende en SAP (no escriben nada): estado del RMD, por qué no se activa un paso, plantilla y PDF del master.
+export const ACCIONES_LECTURA = { estado_rmd: 'estado', revisar_paso: 'estado', plantilla: 'documento', pdf_master: 'documento' };
+
+const nombreValido = (c) => /[a-zñáéíóú]{2,}/i.test(String(c.nombre || ''));
 
 // ---------- validación de cambios: decide si el ejecutor puede aplicarlos solo ----------
 export function cambioCompleto(c) {
+  if (c && c.accion === 'revisar_paso') return NUM_PASO.test(String(c.numero || '')) || nombreValido(c);
   if (c && ACCIONES_LECTURA[c.accion]) return true;
   if (!c || !ACCIONES_AUTOMATICAS.includes(c.accion)) return false;
-  // Bot guiado (2026-11-18): el paso va por su número del registro; el ejecutor lo ubica en el RMD.
-  if (c.numero !== undefined) {
-    if (!NUM_PASO.test(String(c.numero))) return false;
+  // El paso va por su número del registro o por su nombre («peso promedio»); el ejecutor lo ubica en el RMD y, si hay
+  // varios o ninguno, le pide el número a la persona.
+  if (c.numero !== undefined || c.nombre !== undefined) {
+    if (c.numero !== undefined ? !NUM_PASO.test(String(c.numero)) : !nombreValido(c)) return false;
     if (c.accion === 'quitar_cc') return true;
     if (c.accion === 'configurar_decimal') return Number.isInteger(c.decimal) && c.decimal >= 0 && c.decimal <= 6;
-    if (esPM(c.numero)) return false; // un proceso menor no tiene predecesor
+    if (c.numero && esPM(c.numero)) return false; // un proceso menor no tiene predecesor
     if (c.sin_predecesor) return !c.predecesor_numero;
     return NUM_PASO.test(String(c.predecesor_numero || '')) && !esPM(c.predecesor_numero);
   }
@@ -35,9 +39,9 @@ export function cambioCompleto(c) {
 export function limpiarCambios(lista) {
   if (!Array.isArray(lista)) return [];
   return lista.map((c) => {
-    if (c && ACCIONES_LECTURA[c.accion]) return { accion: c.accion };
-    if (c && c.numero !== undefined) {
-      const x = { accion: c.accion, numero: String(c.numero).trim() };
+    if (c && ACCIONES_LECTURA[c.accion] && c.accion !== 'revisar_paso') return { accion: c.accion };
+    if (c && (c.numero !== undefined || c.nombre !== undefined)) {
+      const x = { accion: c.accion, ...(c.numero !== undefined ? { numero: String(c.numero).trim() } : { nombre: String(c.nombre).trim().slice(0, 80) }) };
       if (c.accion === 'configurar_decimal' && c.decimal !== undefined) x.decimal = Number(c.decimal);
       if (c.accion === 'cambiar_predecesor') {
         if (c.sin_predecesor) x.sin_predecesor = true;
