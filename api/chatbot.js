@@ -3,11 +3,12 @@
 import { atender, reiniciarConversacion, motorListo, MOTOR } from './_chatbot/motor.js';
 import { MODO } from './_chatbot/solicitudes.js';
 import { sb, enc } from './_chatbot/supabase.js';
-import { despertarEjecutor, enviarWhatsApp, notificarAvance, notificarResultado, textoParaPersona, whatsappListo } from './_chatbot/avisos.js';
+import { despertarEjecutor, enviarWhatsApp, notificarAvance, notificarResultado, repoEjecutor, textoParaPersona, whatsappListo } from './_chatbot/avisos.js';
+import { datosSap } from './_chatbot/datos.js';
 
 export const config = { maxDuration: 60 };
 
-const ESTADOS = ['nueva', 'lista', 'ejecutando', 'ejecutada', 'revisar', 'rechazada', 'resuelta'];
+const ESTADOS = ['nueva', 'lista', 'ejecutando', 'ejecutada', 'revisar', 'rechazada', 'resuelta', 'cancelada'];
 
 function esAnalista(req) {
   const clave = process.env.CHATBOT_CLAVE_ANALISTA;
@@ -53,12 +54,13 @@ export default async function handler(req, res) {
         const contacto = String(b.contacto || '');
         if (!/^web:[\w-]{8,64}$/.test(contacto)) return res.status(400).json({ error: 'Falta el contacto.' });
         const filas = await sb(
-          `chatbot_solicitudes?contacto=eq.${enc(contacto)}&select=id,creado,tipo,resumen,estado,resultado,respuesta_analista&order=id.desc&limit=20`
+          `chatbot_solicitudes?contacto=eq.${enc(contacto)}&select=id,creado,tipo,resumen,estado,rmd,resultado,respuesta_analista,ejecucion_inicio,ejecutado_en&order=id.desc&limit=20`
         );
         const FINALES = ['ejecutada', 'revisar', 'rechazada', 'resuelta'];
         return res.json({
           solicitudes: filas.map((s) => ({
-            id: s.id, creado: s.creado, resumen: s.resumen, estado: s.estado, respuesta_analista: s.respuesta_analista,
+            id: s.id, creado: s.creado, tipo: s.tipo, resumen: s.resumen, estado: s.estado, respuesta_analista: s.respuesta_analista,
+            inicio: s.ejecucion_inicio || null, fin: s.ejecutado_en || null,
             aviso: FINALES.includes(s.estado) ? textoParaPersona(s) : '',
             avance: s.estado === 'ejecutando' ? s.resultado || '' : '',
           })),
@@ -89,9 +91,38 @@ export default async function handler(req, res) {
         if (!s) return res.status(404).json({ error: 'No existe la solicitud.' });
         if (b.estado === 'lista') await despertarEjecutor().catch(() => {});
         if (cambios.respuesta_analista && s.canal === 'whatsapp') {
-          await enviarWhatsApp(s.contacto.replace(/^wa:/, ''), `Documentación Técnica, sobre tu solicitud #${s.id}: ${cambios.respuesta_analista}`);
+          await enviarWhatsApp(s.contacto.replace(/^wa:/, ''), `Documentación Técnica, sobre su solicitud #${s.id}: ${cambios.respuesta_analista}`);
         }
         return res.json({ solicitud: s });
+      }
+
+      // Salud del asistente para la bandeja: configuración, datos de SAP, cola y última ejecución. Sin datos personales.
+      case 'diagnostico': {
+        if (!esAnalista(req)) return res.status(401).json({ error: 'Clave de analista incorrecta.' });
+        const desde = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+        const [recientes, ix] = await Promise.all([
+          sb(`chatbot_solicitudes?creado=gte.${enc(desde)}&select=id,estado,tipo,creado,ejecucion_inicio,ejecutado_en&order=id.desc&limit=500`),
+          datosSap().catch(() => null),
+        ]);
+        const porEstado = {};
+        for (const f of recientes) porEstado[f.estado] = (porEstado[f.estado] || 0) + 1;
+        const enCola = recientes.filter((f) => f.estado === 'lista');
+        const terminadas = recientes.filter((f) => f.ejecutado_en && f.ejecucion_inicio);
+        const ultima = terminadas.sort((a, b) => String(b.ejecutado_en).localeCompare(String(a.ejecutado_en)))[0] || null;
+        const seg = (a, b) => Math.max(0, Math.round((new Date(b) - new Date(a)) / 1000));
+        const durac = terminadas.map((f) => seg(f.creado, f.ejecutado_en)).sort((a, b) => a - b);
+        return res.json({
+          modo: MODO, motor: MOTOR, whatsapp: whatsappListo(),
+          ejecutor: { aviso: Boolean(process.env.GITHUB_DISPATCH_TOKEN), repo: repoEjecutor(), resultados: Boolean(process.env.CHATBOT_CLAVE_ANALISTA) },
+          datos: ix ? {
+            generado: ix.generado ? ix.generado.toISOString() : null,
+            horas: ix.generado ? Math.round((Date.now() - ix.generado.getTime()) / 360000) / 10 : null,
+            versiones: ix.versiones.length, masters: ix.porLinaje.size, ordenes: ix.porOrden.size, enFlujo: ix.flujo.size,
+          } : null,
+          semana: { total: recientes.length, porEstado, medianaSegundos: durac.length ? durac[Math.floor(durac.length / 2)] : null },
+          cola: { lista: enCola.length, masAntiguaMin: enCola.length ? Math.round((Date.now() - new Date(enCola.at(-1).creado)) / 60000) : 0 },
+          ultima: ultima ? { id: ultima.id, estado: ultima.estado, fin: ultima.ejecutado_en, segundosEnSap: seg(ultima.ejecucion_inicio, ultima.ejecutado_en), segundosTotal: seg(ultima.creado, ultima.ejecutado_en) } : null,
+        });
       }
 
       case 'notificar': {

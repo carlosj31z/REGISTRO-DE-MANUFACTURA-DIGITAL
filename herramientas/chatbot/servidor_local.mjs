@@ -1,6 +1,9 @@
-// Servidor local para probar el chat web sin Vercel:  node herramientas/chatbot/servidor_local.mjs [--simulado] [--puerto 3000]
-// Con --simulado no hace falta ninguna clave (Supabase en memoria y respuestas guionadas). Sin él usa las variables de
-// entorno reales (ANTHROPIC_API_KEY, SUPABASE_SERVICE_ROLE_KEY, …). Abre http://localhost:3000/chatbot/
+// Servidor local para probar el chat web sin Vercel:
+//   node herramientas/chatbot/servidor_local.mjs [--simulado [--datos] [--ejecutor]] [--puerto 3000]
+// Con --simulado no hace falta ninguna clave (Supabase en memoria). --datos carga los datos de SAP de prueba
+// (datos_prueba.mjs) y --ejecutor imita al ejecutor de GitHub Actions (toma las solicitudes «lista», avisa el avance y las
+// termina), para ver el seguimiento en vivo del chat. Sin --simulado usa las variables de entorno reales.
+// Abre http://localhost:3000/chatbot/whatsapp.html
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,7 +13,26 @@ const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
 if (process.argv.includes('--simulado')) {
   process.env.CHATBOT_CLAVE_ANALISTA ||= 'analista';
-  (await import('./simulado.mjs')).instalar();
+  const sim = await import('./simulado.mjs');
+  sim.instalar();
+  if (process.argv.includes('--datos')) sim.tablas.rmd_dashboard_kv.push(...(await import('./datos_prueba.mjs')).kvDePrueba());
+  if (process.argv.includes('--ejecutor')) {
+    setInterval(() => {
+      const ahora = Date.now();
+      for (const s of sim.tablas.chatbot_solicitudes) {
+        if (s.estado === 'lista' && ahora - Date.parse(s.aprobado_en || s.creado) > 4000) {
+          Object.assign(s, { estado: 'ejecutando', ejecucion_inicio: new Date().toISOString(),
+            resultado: `Ubiqué el RMD ${s.rmd || '2202609013'} v8 Autorizado: PRODUCTO PRUEBA 500MG TAB GRANEL. Estoy preparando lo pedido.` });
+        } else if (s.estado === 'ejecutando' && ahora - Date.parse(s.ejecucion_inicio) > 9000) {
+          const doc = s.tipo === 'documento';
+          Object.assign(s, { estado: 'ejecutada', ejecutado_en: new Date().toISOString(),
+            resultado: doc ? 'Plantilla lista: https://ejemplo.supabase.co/storage/v1/object/sign/chatbot-archivos/plantilla.html?token=x'
+              : s.tipo === 'estado' ? 'El RMD 2202609013 está en la versión 8 (Autorizado), autorizada el 10/12/2026.'
+                : 'RMD 2202609013 v8 Autorizado.\n ✓ 1. Paso 4.4.11: se quitó la casilla Estado CC [ok]\nActualizado en línea.' });
+        }
+      }
+    }, 1000);
+  }
 }
 const { default: chatbot } = await import('../../api/chatbot.js');
 

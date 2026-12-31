@@ -23,11 +23,17 @@ export async function enviarWhatsApp(numero, texto) {
   return true;
 }
 
-/** Despierta al ejecutor (workflow «Atender solicitudes del chatbot» de AUTOMATIZACION-DE-RMD). */
+// Repositorio del ejecutor. AUTOMATIZACION-DE-RMD se renombró a RMD-MEJORAS (2026-12-03): con el nombre viejo GitHub
+// redirige y el aviso (POST) se pierde, así que se corrige aquí aunque la variable de entorno siga con el nombre viejo.
+export function repoEjecutor() {
+  return (process.env.GITHUB_EJECUTOR_REPO || 'carlosj31z/RMD-MEJORAS').trim().replace(/\/AUTOMATIZACION-DE-RMD$/i, '/RMD-MEJORAS');
+}
+
+/** Despierta al ejecutor (workflow «Atender solicitudes del chatbot» de RMD-MEJORAS). */
 export async function despertarEjecutor() {
   const token = process.env.GITHUB_DISPATCH_TOKEN;
   if (!token) return false;
-  const repo = process.env.GITHUB_EJECUTOR_REPO || 'carlosj31z/AUTOMATIZACION-DE-RMD';
+  const repo = repoEjecutor();
   const r = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },

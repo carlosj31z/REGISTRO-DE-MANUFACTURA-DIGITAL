@@ -1,10 +1,12 @@
 // Simulación para probar el asistente SIN internet ni claves: reemplaza fetch con
-//  - una Supabase en memoria (PostgREST básico: eq, in, order, limit, POST, PATCH, DELETE, merge-duplicates),
+//  - una Supabase en memoria (PostgREST básico: eq, neq, in, gt, gte, lt, lte, select, order, limit, POST, PATCH, DELETE,
+//    merge-duplicates), con la tabla rmd_dashboard_kv vacía o con los datos de prueba de datos_prueba.mjs,
 //  - la API de Claude con respuestas guionadas (o, si hay ANTHROPIC_API_KEY y CHATBOT_REAL=1, la de verdad),
 //  - WhatsApp y GitHub, que solo se anotan en `enviados`.
-export const tablas = { chatbot_solicitudes: [], chatbot_conversaciones: [], chatbot_mensajes_vistos: [] };
+export const tablas = { chatbot_solicitudes: [], chatbot_conversaciones: [], chatbot_mensajes_vistos: [], rmd_dashboard_kv: [] };
 export const enviados = [];
-const CLAVES = { chatbot_conversaciones: 'contacto', chatbot_mensajes_vistos: 'id' };
+export const consultas = []; // rutas de Supabase leídas (para medir cuántas lecturas hace cada respuesta)
+const CLAVES = { chatbot_conversaciones: 'contacto', chatbot_mensajes_vistos: 'id', rmd_dashboard_kv: 'key' };
 let secuencia = 0;
 
 function filtrar(filas, params) {
@@ -14,7 +16,10 @@ function filtrar(filas, params) {
     const [op, ...resto] = v.split('.');
     const val = resto.join('.');
     if (op === 'eq') out = out.filter((f) => String(f[k]) === val);
+    if (op === 'neq') out = out.filter((f) => String(f[k]) !== val);
     if (op === 'in') { const set = val.replace(/^\(|\)$/g, '').split(','); out = out.filter((f) => set.includes(String(f[k]))); }
+    const comparar = { gt: (a, b) => a > b, gte: (a, b) => a >= b, lt: (a, b) => a < b, lte: (a, b) => a <= b }[op];
+    if (comparar) out = out.filter((f) => f[k] !== null && f[k] !== undefined && comparar(String(f[k]), val));
   }
   const orden = params.get('order');
   if (orden) {
@@ -33,7 +38,14 @@ function supabase(url, init) {
   const cuerpo = init?.body ? JSON.parse(init.body) : null;
   const prefer = init?.headers?.Prefer || '';
   const resp = (d, s = 200) => new Response(d === null ? null : JSON.stringify(d), { status: s });
-  if (metodo === 'GET') return resp(filtrar(filas, u.searchParams));
+  if (metodo === 'GET') {
+    consultas.push(`${tabla}?${u.searchParams}`);
+    const sel = u.searchParams.get('select');
+    const out = filtrar(filas, u.searchParams);
+    if (!sel || sel === '*') return resp(out);
+    const cols = sel.split(',');
+    return resp(out.map((f) => Object.fromEntries(cols.filter((c) => c in f).map((c) => [c, f[c]]))));
+  }
   if (metodo === 'POST') {
     const clave = CLAVES[tabla];
     const lista = Array.isArray(cuerpo) ? cuerpo : [cuerpo];
