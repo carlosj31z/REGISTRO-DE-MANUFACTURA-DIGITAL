@@ -1,6 +1,6 @@
 # Asistente de configuraciones RMD (chatbot)
 
-Atiende a Producción y Calidad en Operaciones (WhatsApp o el chat web `/chatbot/whatsapp.html`). **Sin IA de pago**
+Atiende a Producción y Calidad en Operaciones (WhatsApp o el chat web, dirección corta `/asistente`). **Sin IA de pago**
 (decisión de Carlos, 2026-11-16): trata de usted, con tono cordial y sin emojis. Desde el 2026-12-31 entiende lo que se
 escribe como lo escribiría una persona en planta, con menús como respaldo:
 
@@ -15,6 +15,11 @@ escribe como lo escribiría una persona en planta, con menús como respaldo:
   21 preguntas frecuentes y 28 términos del glosario); responde y sigue donde estaba.
 - **Memoria de la conversación**: «pdf del mismo», «plantilla del mismo lote»; en el menú ofrece «El mismo de antes: …».
 - **Cancelar y repetir**: «cancelar 12» (si aún no empieza) y «repetir 12» (documentos y estado, p. ej. si venció el enlace).
+- **Pedidos como llegan por correo**: listas de productos con sus etapas y materiales para pedir varias plantillas o PDF de
+  una vez (`lote.js`; hasta 20 por pedido) y varios cambios distintos en un mensaje para el mismo RMD (`cambios.js`). Los
+  decimales se piden por paso o por el nombre del dato («peso promedio», «humedad relativa»).
+- **Listados como en el portal** (`filtro.js`): «autorizados esta semana», «qué falta autorizar», «suspendidos de ATE», «qué
+  tiene pendiente <jefe>», «RMD con el 26-900-CC»; también «en Excel».
 - **Mensajes que no entiende**: si son largos, ofrece pasarlos tal cual al analista.
 
 ## Respuestas al instante con los datos de SAP de Status RMD
@@ -33,16 +38,28 @@ vuelve a bajar lo que cambió (lo revisa como mucho cada 60 s). Con eso:
 - La solicitud lleva el **código del RMD** que ubicó; el ejecutor usa ese código (sin lote: la vigente).
 - Si los datos tienen más de tres días, lo avisa. Sin datos, todo funciona como antes (el ejecutor ubica el RMD en SAP).
 
-## Chat web y bandeja
+- **Solo Autorizados, Ingresados y Suspendidos**: las solicitudes (aprobadas o rechazadas), los cancelados y los inactivos no se
+  muestran en ninguna parte.
+- **Motivo de la suspensión**: sale de las Observaciones del RMD (`observaciones.js`): auditoría, CC pendiente, versión nueva…
 
-- **Chat** `/chatbot/whatsapp.html`: aspecto de WhatsApp (lo que ya conoce el personal), opciones como botones, atajos
-  (Menú, Mis solicitudes, Ayuda), tarjetas del RMD y **seguimiento en vivo** de cada solicitud (Registrada → En cola → En SAP
-  → Lista/Aplicada, con reloj y el avance del ejecutor; «Cancelar» y «Pedir de nuevo»). Consulta el avance cada 4 s mientras
-  se atiende en SAP y cada vez menos cuando espera; con la pestaña oculta, cada 15 s y avisa en el título. «Reintentar» si no
-  hay conexión.
+## Pantallas (tipo iOS, celular y PC)
+
+Archivos: `chatbot/whatsapp.html` (página, `/asistente`) + `asistente.js`; `chatbot/index.html` (bandeja) + `bandeja.js`. Las
+dos usan `comun.js` (hojas, menús, avisos, gestos, tema) y `asistente.css` (todos los estilos, claro y oscuro).
+
+- **Explorador**: buscar por producto, código, material, lote, orden o CC; filtros por estado, etapa y planta; elegir varios para
+  pedir sus plantillas o PDF; descargar en Excel. **Ficha** de cada RMD: versión vigente y en curso, motivo de suspensión, flujo
+  de aprobación, CC, órdenes, versiones y los otros RMD del producto. Enlace directo: `/asistente#rmd=<código>`.
+  Acciones de la API, de solo lectura: `resumen`, `explorar`, `ficha`, `sugerir`, `exportar`.
+- **Chat**: opciones como botones, tarjetas del RMD y **seguimiento en vivo** de cada solicitud (con «Cancelar» y «Pedir de
+  nuevo»). Consulta el avance cada 4 s mientras se atiende en SAP y cada vez menos cuando espera. «Reintentar» si no hay conexión.
+- **Ida y vuelta con el analista**: quien pidió contesta sobre su misma solicitud («Responder» en la tarjeta, o «responder 7:
+  …» en el chat y en WhatsApp); la solicitud vuelve a «Por atender». Acción `responder`. El hilo se guarda en la columna
+  `detalle`, un turno tras otro (`conHilo` y `escribirAlAnalista` en `solicitudes.js`), y `respuesta_analista` lleva solo la
+  última respuesta aún sin contestar.
 - **Bandeja** `/chatbot/index.html#bandeja` (clave `CHATBOT_CLAVE_ANALISTA`; `#analista=<clave>` la guarda en el equipo):
-  contadores por estado, buscador (número, RMD, lote, material, persona, texto), se actualiza sola cada 20 s, «Reintentar
-  en SAP» en las que quedaron en `revisar`, tiempos en SAP y totales, y **Diagnóstico del asistente** (acción `diagnostico`:
+  por atender, en SAP y cerradas; buscador (número, RMD, lote, material, persona, texto), respuestas rápidas, el RMD
+  en SAP a la vista, se actualiza sola cada 20 s, «Reintentar en SAP» en las que quedaron en `revisar`, tiempos en SAP y totales, y **Diagnóstico del asistente** (acción `diagnostico`:
   motor, modo, ejecutor y si se le avisa al instante, antigüedad de los datos de SAP, solicitudes de la semana con la mediana
   de punta a punta, cola y la última atendida).
 
@@ -114,6 +131,6 @@ aviso sigue atento 5 min con la sesión abierta: lo que se pida en ese rato sale
 - `npm install` y `node herramientas/chatbot/probar_guiado.mjs`: conversaciones completas sin datos de SAP, con los datos de
   prueba (`datos_prueba.mjs`: materiales, masters, códigos repetidos, reacondicionado, OP, flujo y devoluciones) y la API
   (seguimiento, cancelar, diagnóstico). `node herramientas/chatbot/probar.mjs`: el motor opcional con Claude, guionado.
-- `node herramientas/chatbot/servidor_local.mjs --simulado --datos --ejecutor` y abrir
-  `http://localhost:3000/chatbot/whatsapp.html` (`--ejecutor` imita al de GitHub para ver el seguimiento en vivo; bandeja con
-  la clave `analista`).
+- `node herramientas/chatbot/servidor_local.mjs --simulado --demo --bandeja --ejecutor` y abrir `http://localhost:3000/asistente`
+  o la bandeja `http://localhost:3000/chatbot/index.html#analista=analista`. `--demo` carga un maestro inventado (`--datos`, el
+  pequeño de las pruebas), `--bandeja` deja solicitudes en todos los estados y `--ejecutor` imita al de GitHub.
