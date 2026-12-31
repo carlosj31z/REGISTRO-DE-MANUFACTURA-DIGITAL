@@ -515,7 +515,7 @@
     const fin = { documento: 'Lista', estado: 'Respondida', consulta: 'Respondida', cambio: 'Aplicada' }[tipo], n = tipo === 'consulta' ? 3 : 4;
     const [actual, etiqueta, tono] = {
       nueva: [1, 'Con el analista', 'alerta'], lista: [1, 'En cola', 'curso'], ejecutando: [2, 'En SAP', 'curso'], ejecutada: [n, fin, 'ok'],
-      resuelta: [n, s.respuesta_analista && tipo === 'consulta' ? 'Respondida' : 'Atendida', 'ok'], revisar: [n - 1, 'La revisa el analista', 'alerta'], rechazada: [n - 1, 'Rechazada', 'error'], cancelada: [0, 'Cancelada', ''],
+      resuelta: [n, s.respuesta_analista && tipo === 'consulta' ? 'Respondida' : 'Atendida', 'ok'], revisar: [n - 1, 'La revisa el analista', 'alerta'], corregir: [n - 2, 'Falta un dato', 'alerta'], rechazada: [n - 1, 'Rechazada', 'error'], cancelada: [0, 'Cancelada', ''],
     }[s.estado] || [0, 'Registrada', 'curso'];
     if (s.respuesta_analista && ['nueva', 'revisar'].includes(s.estado)) return { tipo, n, actual: n - 1, etiqueta: 'El analista le escribió', tono: 'curso' };
     return { tipo, n, actual, etiqueta, tono };
@@ -558,7 +558,7 @@
   function nodoSeg(id, { completa = false } = {}) {
     const n = el('article', { class: 'seg', 'data-seg': id, 'data-reloj': id });
     return seguir([id], n, () => {
-      const s = segs.get(id) || { id, estado: 'lista' }, v = vistaSeg(s), a = separar(s.aviso), enlaces = enlaceDe(s), final = FINALES.includes(s.estado) || s.estado === 'revisar';
+      const s = segs.get(id) || { id, estado: 'lista' }, v = vistaSeg(s), a = separar(s.aviso), enlaces = enlaceDe(s), final = FINALES.includes(s.estado) || ['revisar', 'corregir'].includes(s.estado);
       const pieza = (clase, t) => t && el('p', clase, t);
       const texto = s.respuesta_analista ? '' : s.estado === 'resuelta' ? 'El analista la dio por atendida.' : s.estado === 'ejecutada' && v.tipo === 'documento' ? (enlaces.length ? 'El enlace vence en 7 días.' : 'El enlace de descarga ya venció: puede pedirla de nuevo.') : final ? a.texto : s.avance || (s.estado !== 'nueva' && ESPERA[v.tipo] ? `${ESPERA[v.tipo][0]}.` : '');
       const accion = (t, mensaje, clase = 'gris') => boton({ class: `btn ${clase}`, onclick: () => pedir(mensaje, t) }, t);
@@ -572,7 +572,7 @@
         pieza('seg-det', texto), ...(s.hilo || []).map((h) => el('p', `seg-det voz${h.analista ? '' : ' mia'}`, h.texto)), s.respuesta_analista && el('p', 'seg-det voz', s.respuesta_analista),
         el('div', 'seg-acc', enlaces.map((e, i) => descargar(e, enlaces.length > 1 ? `Descargar ${i + 1}` : 'Descargar')),
           s.respuesta_analista ? boton({ class: 'btn', onclick: () => contestar(s) }, 'Responder') : ['nueva', 'revisar'].includes(s.estado) && boton({ class: 'btn', onclick: () => contestar(s) }, 'Escribir al analista'),
-          s.estado === 'ejecutada' && ['documento', 'estado'].includes(v.tipo) && accion('Pedir de nuevo', `repetir ${id}`), ['nueva', 'lista'].includes(s.estado) && accion('Cancelar', `cancelar ${id}`)),
+          s.estado === 'ejecutada' && ['documento', 'estado'].includes(v.tipo) && accion('Pedir de nuevo', `repetir ${id}`), s.estado === 'corregir' && ((s.opciones || []).length && s.opciones.length <= 4 ? s.opciones.map((o) => accion(o, `corregir ${id}: ${o}`, '')) : accion('Corregir', `corregir ${id}`, '')), ['nueva', 'lista', 'corregir'].includes(s.estado) && accion('Cancelar', `cancelar ${id}`)),
       ].filter(Boolean));
     });
   }

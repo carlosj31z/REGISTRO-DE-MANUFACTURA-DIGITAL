@@ -79,8 +79,16 @@ Analista ◄──WhatsApp / bandeja web────────┘        └�
   Producción, `quitar_cc`; cambiar el predecesor, `predecesor_numero`; o quitarlo, `sin_predecesor`), decimales
   (`configurar_decimal`), plantilla para Producción, PDF del master y estado (solo lectura). En RMD **Ingresados o
   Autorizados**. El asistente ya valida lo que puede (un proceso menor no tiene predecesor, el predecesor va antes en la misma
-  lista, 0 a 6 decimales) y el ejecutor valida el RMD, el paso y el lote antes de tocar SAP; si algo no cuadra, `revisar`.
-- **Al analista** (estado `nueva`): consultas y problemas (OP detenida, error, paso nuevo, texto, rango…).
+  lista, 0 a 6 decimales) y el ejecutor valida el RMD, el paso y el lote antes de tocar SAP.
+- **Le falta un dato a quien pidió** (estado `corregir`): el paso no existe, su nombre está en varios pasos o el lote no es de esa
+  etapa. El ejecutor deja en cada cambio `error`, `campo` y `opciones`; la persona toca el paso o escribe «corregir 12: 4.4.12», confirma y
+  sigue solo como solicitud nueva (la anterior queda cancelada con «sigue como #…»). No pasa por el analista.
+- **Un paso que no se activa** (`revisar_paso`, solo lectura): lee su configuración en SAP y dice la causa (Estado CC, predecesor, sin tipo de
+  dato) y cómo pedir el arreglo.
+- **Pasos por su nombre** («peso promedio con 1 decimal»): el ejecutor lo busca en el RMD; con uno solo lo aplica y con varios pregunta.
+- **Cambios de contenido** (rango, texto, equipo, unidad, paso nuevo): dice que van en la plantilla o en un control de cambio y ofrece la plantilla.
+- **Al analista** (estado `nueva`): problemas del portal (OP detenida, error) y lo que la persona pida consultarle. `revisar`: fallos técnicos en
+  SAP tras un reintento, o una verificación con diferencias.
 - **Cancelada** (`cancelada`): la canceló quien la pidió antes de que empezara.
 - **Interruptor**: `CHATBOT_MODO=aprobacion` en Vercel hace que nada se aplique hasta que el analista lo apruebe.
 - **Límite**: `CHATBOT_LIMITE_HORA` solicitudes por persona por hora (20 por defecto).

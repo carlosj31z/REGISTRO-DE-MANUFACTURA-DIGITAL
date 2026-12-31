@@ -1,6 +1,6 @@
 // Varios cambios en un mensaje: «habilitar para Producción el 4.4.11 y 2 decimales en el 4.4.13.1»,
 // «4.4.10 predecesor 4.4.9, 4.4.12 predecesor 4.4.11». Cada parte con su acción y sus pasos es un cambio.
-import { entender, numerosDe } from './entender.js';
+import { entender, numerosDe, parametrosDe } from './entender.js';
 
 export const CAMPOS_GRUPO = ['accion', 'que', 'nums', 'nombres', 'predNum', 'decimal', 'unidad', 'paralelo'];
 
@@ -12,7 +12,8 @@ const RE_CIFRA = /^\s*(?:y\s+|a\s+|con\s+|de\s+)?([0-6])\s+(?:en|al?|para)\b|\b(
 export function grupoDe(texto, previo = null) {
   const x = entender(texto);
   const cifra = previo && previo.accion === 'configurar_decimal' && !x.que ? RE_CIFRA.exec(texto) : null;
-  if (cifra && x.numeros.length) return { accion: 'configurar_decimal', nums: x.numeros, decimal: Number(cifra[1] ?? cifra[2]) };
+  const nombres = cifra && !x.numeros.length ? parametrosDe(x.corregido) : [];
+  if (cifra && (x.numeros.length || nombres.length)) return { accion: 'configurar_decimal', nums: x.numeros, nombres: nombres.length ? nombres : undefined, decimal: Number(cifra[1] ?? cifra[2]) };
   if (x.intencion === 'decimales') {
     return { accion: 'configurar_decimal', nums: x.numeros, nombres: x.numeros.length ? undefined : x.parametros, decimal: x.decimal, unidad: x.unidad || undefined };
   }
@@ -70,7 +71,7 @@ export function unirGrupos(grupos) {
 /** Los cambios de un mensaje si son dos o más; vacío si es uno solo (o ninguno). */
 export function partirCambios(texto) {
   const t = String(texto || '');
-  if (numerosDe(t).length < 2) return [];
+  if (numerosDe(t).length + parametrosDe(entender(t).corregido).length < 2) return [];
   const gs = [];
   for (const c of trozos(t)) {
     const g = grupoDe(c, gs.at(-1));

@@ -29,11 +29,13 @@ if (process.argv.includes('--simulado')) {
           Object.assign(s, { estado: 'ejecutando', ejecucion_inicio: new Date().toISOString(),
             resultado: `Ubiqué el RMD ${s.rmd || '2202609013'} v8 Autorizado: PRODUCTO PRUEBA 500MG TAB GRANEL. Estoy preparando lo pedido.` });
         } else if (s.estado === 'ejecutando' && ahora - Date.parse(s.ejecucion_inicio) > 9000) {
-          const falla = (s.cambios || []).find((c) => /^9\./.test(c.numero || '')), rmd = `RMD ${s.rmd || '2202609013'} v8 Autorizado (${s.producto || 'PRODUCTO PRUEBA 500MG TAB GRANEL'})`;
-          Object.assign(s, { estado: falla ? 'revisar' : 'ejecutada', ejecutado_en: new Date().toISOString(),
+          const falla = (s.cambios || []).find((c) => /^9\./.test(c.numero || '') || c.nombre), rmd = `RMD ${s.rmd || '2202609013'} v8 Autorizado (${s.producto || 'PRODUCTO PRUEBA 500MG TAB GRANEL'})`;
+          const ops = [{ num: '4.4.9.2', texto: 'ESPESOR DE COMPRESION' }, { num: '4.4.12.1', texto: 'ESPESOR FINAL' }];
+          if (falla) s.cambios = s.cambios.map((c) => (c === falla ? { ...c, error: c.nombre ? `hay 2 pasos con «${c.nombre}»` : `no hay un paso ${c.numero} en este RMD`, campo: 'numero', opciones: ops } : c));
+          Object.assign(s, { estado: falla ? 'corregir' : 'ejecutada', ejecutado_en: new Date().toISOString(),
             resultado: s.tipo === 'documento' ? 'Plantilla lista: https://ejemplo.supabase.co/storage/v1/object/sign/chatbot-archivos/plantilla.html?token=x'
               : s.tipo === 'estado' ? 'El RMD 2202609013 está en la versión 8 (Autorizado), autorizada el 10/12/2026.'
-                : falla ? `${rmd}.\nNo se pudo aplicar solo:\n ✗ 1. ${falla.accion}: no existe el paso ${falla.numero} en ese RMD [error]` : `${rmd}.\n ✓ 1. quitar_cc: paso 4.4.11, se quitó la casilla Estado CC [ok]\nActualizado en línea.` });
+                : falla ? `${rmd}.\nNo se pudo aplicar solo:\n ✗ 1. ${falla.accion}: ${falla.nombre ? `hay 2 pasos con «${falla.nombre}»` : `no hay un paso ${falla.numero} en este RMD`} [error]` : `${rmd}.\n ✓ 1. quitar_cc: paso 4.4.11, se quitó la casilla Estado CC [ok]\nActualizado en línea.` });
         }
       }
     }, 1000);

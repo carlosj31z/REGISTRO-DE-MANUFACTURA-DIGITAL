@@ -67,9 +67,9 @@ export const FAQ = [
   { p: 'La cantidad de un insumo está mal', accion: 'consulta',
     claves: 'cantidad insumo mal receta lista materiales kilos gramos insumos',
     r: 'La cantidad de la receta no se cambia en el RMD: se corrige en la Lista de Materiales de SAP. La cantidad de un insumo dentro de un paso del Procedimiento sí se cambia en el RMD. Pídalo como consulta con el lote o material, la etapa y el paso.' },
-  { p: '¿Cómo agrego un paso o cambio un rango?', accion: 'consulta',
+  { p: '¿Cómo agrego un paso o cambio un rango?', accion: 'plantilla',
     claves: 'agregar anadir paso nuevo falta paso cambiar rango valor inicial final especificacion texto firma visto bueno',
-    r: 'Agregar o quitar pasos, cambiar rangos o textos lo revisa el analista de Documentación Técnica (puede requerir una versión nueva). Pídalo como consulta para el analista e indique el lote o material, la etapa y el paso.' },
+    r: 'Agregar o quitar pasos y cambiar rangos, textos, equipos o unidades modifica el contenido del RMD: se propone en la plantilla para Producción (o con un control de cambio) y entra en una versión nueva. Pídame la plantilla con el lote o material y la etapa, marque ahí los cambios y devuélvala a Documentación Técnica.' },
 ];
 
 // Glosario para Producción. claves = sinónimos y formas en que lo escriben.

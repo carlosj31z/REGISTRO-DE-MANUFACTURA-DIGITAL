@@ -18,12 +18,12 @@
   // ---------------------------------------------------------------- las solicitudes y cómo se nombran
 
   const PENDIENTES = ['nueva', 'revisar'];
-  const GRUPOS = { pendientes: ['Por atender', PENDIENTES], sap: ['En SAP', ['lista', 'ejecutando']], cerradas: ['Cerradas', ['ejecutada', 'resuelta', 'rechazada', 'cancelada']] };
+  const GRUPOS = { pendientes: ['Por atender', PENDIENTES], sap: ['En curso', ['lista', 'ejecutando', 'corregir']], cerradas: ['Cerradas', ['ejecutada', 'resuelta', 'rechazada', 'cancelada']] };
   const ESTADO = {
-    nueva: ['Por atender', 'alerta'], revisar: ['No se pudo aplicar sola', 'alerta'], lista: ['En cola para SAP', 'curso'], ejecutando: ['En SAP', 'curso'],
+    nueva: ['Por atender', 'alerta'], revisar: ['No se pudo aplicar sola', 'alerta'], corregir: ['Espera un dato de quien pidió', ''], lista: ['En cola para SAP', 'curso'], ejecutando: ['En SAP', 'curso'],
     ejecutada: ['Terminada', 'ok'], resuelta: ['Atendida', 'ok'], rechazada: ['Rechazada', 'error'], cancelada: ['Cancelada', ''],
   };
-  const DOCUMENTOS = { plantilla: 'Plantilla para Producción', pdf_master: 'PDF del master', estado_rmd: 'Estado en SAP' };
+  const DOCUMENTOS = { plantilla: 'Plantilla para Producción', pdf_master: 'PDF del master', estado_rmd: 'Estado en SAP', revisar_paso: 'Revisión del paso' };
   const RAPIDAS = [
     ['Ya está aplicado', 'Listo, el cambio ya está aplicado. Actualice la pantalla del RMD, por favor.'],
     ['En actualización', 'Esa presentación tiene una versión Ingresada en actualización; la plantilla se entrega cuando se autorice.'],
@@ -274,7 +274,7 @@
   // ---------------------------------------------------------------- ajustes y diagnóstico
 
   const fecha = (t) => new Date(t).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short', hour12: false });
-  const CUENTA = { nueva: 'por atender', revisar: 'sin aplicar', lista: 'en cola', ejecutando: 'en SAP', ejecutada: 'terminadas', resuelta: 'atendidas', rechazada: 'rechazadas', cancelada: 'canceladas' };
+  const CUENTA = { nueva: 'por atender', revisar: 'sin aplicar', corregir: 'esperan un dato', lista: 'en cola', ejecutando: 'en SAP', ejecutada: 'terminadas', resuelta: 'atendidas', rechazada: 'rechazadas', cancelada: 'canceladas' };
   const segundos = (n) => (n === null || n === undefined ? 'sin datos' : dura(n * 1000));
   function filasDiagnostico(g) {
     const n = (x) => x.toLocaleString('es-PE'), d = g.datos, viejos = d && d.horas > 72, pe = Object.keys(CUENTA).filter((k) => g.semana.porEstado[k]).map((k) => `${g.semana.porEstado[k]} ${g.semana.porEstado[k] === 1 ? CUENTA[k].replace(/das$/, 'da') : CUENTA[k]}`).join(', ');
