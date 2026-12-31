@@ -192,3 +192,28 @@ export function kvDeDemostracion({ hoy = new Date(), copias = 1, semilla = 7 } =
     { key: 'val_flujo_produccion', value: { v: 1, generado, items: flujo }, updated_at: generado },
   ];
 }
+
+/** Solicitudes inventadas en todos los estados, para ver la bandeja del analista (con el maestro de --demo). */
+export function solicitudesDeMuestra() {
+  const hace = (min) => new Date(Date.now() - min * 60000).toISOString();
+  const web = (n) => ({ canal: 'web', contacto: `web:muestra-000${n}`, prioridad: 'normal', automatica: false, cambios: [] });
+  const doc = (accion) => ({ tipo: 'documento', automatica: true, cambios: [{ accion }] });
+  const enlace = (n) => `https://ejemplo.supabase.co/storage/v1/object/sign/chatbot-archivos/${n}?token=x`;
+  return [
+    { ...web(1), ...doc('plantilla'), creado: hace(4300), nombre: 'Turno A', area: 'Producción', resumen: 'Plantilla para Producción - RMD 2299000003 - PARACETAMOL 500 MG TAB X 100, ACONDICIONADO', rmd: '2299000003', material: '6990000001', producto: 'PARACETAMOL 500 MG TAB X 100', etapa: 'ACONDICIONADO', planta: 'LIMA',
+      detalle: 'Plantilla para Producción del RMD 2299000003.', estado: 'ejecutada', ejecucion_inicio: hace(4299), ejecutado_en: hace(4298), resultado: `Plantilla para Producción del RMD 2299000003 v4. Puede descargarlo aquí (el enlace vence en 7 días):\n${enlace('plantilla.html')}` },
+    { ...web(2), tipo: 'consulta', creado: hace(1700), nombre: 'Turno B', area: 'Calidad en Operaciones', resumen: 'Consulta - RMD 2299000025 - AMOXICILINA 250 MG/5 ML PVO SUS FCO 100 ML, ENVASE', rmd: '2299000025', material: '5990000014', producto: 'AMOXICILINA 250 MG/5 ML PVO SUS FCO 100 ML', etapa: 'ENVASE', planta: 'ATE',
+      detalle: '¿Cuándo vuelve a estar vigente?', estado: 'resuelta', respuesta_analista: 'Está suspendido por una auditoría; se habilita con la versión nueva.' },
+    { ...web(3), tipo: 'cambio', creado: hace(1500), area: 'Producción', resumen: 'Decimales 4.4.12: 2', rmd: '2299000003', material: '6990000001', producto: 'PARACETAMOL 500 MG TAB X 100', etapa: 'ACONDICIONADO', planta: 'LIMA', automatica: true, cambios: [{ accion: 'configurar_decimal', numero: '4.4.12', decimal: 2 }],
+      detalle: 'RMD 2299000003 - PARACETAMOL 500 MG TAB X 100, ACONDICIONADO (vigente v4)\n- Paso 4.4.12: 2 decimales', estado: 'ejecutada', ejecucion_inicio: hace(1499), ejecutado_en: hace(1497), resultado: 'RMD 2299000003 v4 Autorizado (PARACETAMOL 500 MG TAB X 100).\n ✓ 1. configurar_decimal: 4.4.12, de 0 a 2 decimales [ok]\nActualizado en línea.' },
+    { ...web(4), tipo: 'incidencia', creado: hace(1450), nombre: 'Línea 3', area: 'Producción', resumen: 'Problema del portal: no abre la receta', detalle: 'No abre la receta', estado: 'rechazada', respuesta_analista: 'Es un problema de acceso al portal: lo ve Sistemas.' },
+    { ...web(5), tipo: 'cambio', creado: hace(140), nombre: 'Turno A', area: 'Producción', prioridad: 'alta', resumen: 'Habilitar para Producción 4.4.11, 4.4.13.1', rmd: null, op_lote: '2910002', producto: 'PARACETAMOL 120 MG/5 ML JBE X 120 ML', etapa: 'ACONDICIONADO', planta: 'LIMA', automatica: true, cambios: [{ accion: 'quitar_cc', numero: '4.4.11' }, { accion: 'quitar_cc', numero: '4.4.13.1' }],
+      detalle: 'Lote 2910002, ACONDICIONADO\n- Pasos 4.4.11 y 4.4.13.1: que los registre Producción (se quita la casilla Estado CC)', estado: 'revisar', ejecucion_inicio: hace(139), ejecutado_en: hace(137),
+      resultado: 'RMD 2299000010 v7 Autorizado (PARACETAMOL 120 MG/5 ML JBE X 120 ML), lote 2910002.\nNo se pudo aplicar solo:\n ✗ 1. quitar_cc: no existe el paso 4.4.13.1 en ese RMD [error]' },
+    { ...web(6), tipo: 'cambio', creado: hace(52), nombre: 'Turno noche', area: 'Producción', resumen: 'Decimales de PESO PROMEDIO: 1', rmd: '2299000007', producto: '', etapa: 'ENVASE', detalle: 'RMD 2299000007, ENVASE\n- Dato «PESO PROMEDIO»: 1 decimal' },
+    { ...web(7), tipo: 'consulta', creado: hace(18), area: 'Producción', prioridad: 'alta', resumen: 'Consulta - lote 2910002, ENVASE', op_lote: '2910002', etapa: 'ENVASE', detalle: 'No se activa el paso de registro de resultados de la envasadora y el turno ya tiene la muestra. ¿Lo pueden habilitar?' },
+    { canal: 'whatsapp', contacto: 'wa:51900000001', prioridad: 'normal', automatica: false, cambios: [], tipo: 'consulta', creado: hace(6), area: 'Calidad en Operaciones', resumen: 'Consulta: ¿Pueden enviarme el RMD vigente de la suspensión de 100 mL?', detalle: '¿Pueden enviarme el RMD vigente de la suspensión de 100 mL?' },
+    { ...web(8), ...doc('pdf_master'), creado: hace(3), nombre: 'Turno B', area: 'Producción', resumen: 'PDF del master - RMD 2299000017 - IBUPROFENO 100 MG/5 ML SUS FCO 120 ML, ENVASE', rmd: '2299000017', producto: 'IBUPROFENO 100 MG/5 ML SUS FCO 120 ML', etapa: 'ENVASE', planta: 'LIMA', detalle: 'PDF del master del RMD 2299000017.', estado: 'ejecutando', ejecucion_inicio: hace(2), resultado: 'Ubiqué el RMD 2299000017. Estoy preparando el PDF.' },
+    { ...web(9), ...doc('plantilla'), creado: hace(1), area: 'Producción', resumen: 'Plantilla para Producción - RMD 2299000068 - OMEPRAZOL 20 MG CAP BLISTER X 10, ENVASE', rmd: '2299000068', producto: 'OMEPRAZOL 20 MG CAP BLISTER X 10', etapa: 'ENVASE', planta: 'LIMA', detalle: 'Plantilla para Producción del RMD 2299000068.', estado: 'lista' },
+  ];
+}

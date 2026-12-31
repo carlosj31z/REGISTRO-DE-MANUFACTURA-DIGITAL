@@ -123,6 +123,8 @@ export function textoParaPersona(s) {
   const ok = s.estado === 'ejecutada';
   if (ok && (s.tipo === 'estado' || s.tipo === 'documento')) return `Solicitud #${s.id}. ${s.resultado || s.resumen}`;
   if (ok) return `Listo: su solicitud #${s.id} ya se aplicó en SAP${s.rmd ? ` (RMD ${s.rmd})` : ''} y se actualizó el RMD en línea. ${s.resumen}`;
+  if (s.estado === 'resuelta') return `El analista de Documentación Técnica dio por atendida su solicitud #${s.id}. ${s.resumen}`;
+  if (s.estado === 'rechazada') return `El analista de Documentación Técnica no pudo atender su solicitud #${s.id}. ${s.resumen}`;
   if (s.estado !== 'revisar') return `Su solicitud #${s.id} necesita que la revise el analista de Documentación Técnica; le escribirá por aquí. ${s.resumen}`;
   const motivo = motivoSimple(s.resultado);
   return `Su solicitud #${s.id} (${s.resumen}) no se pudo completar sola${motivo ? `: ${motivo}` : ''}. ` +

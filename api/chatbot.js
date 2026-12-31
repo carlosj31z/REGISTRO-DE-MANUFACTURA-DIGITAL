@@ -160,7 +160,7 @@ export default async function handler(req, res) {
         const seg = (a, b) => Math.max(0, Math.round((new Date(b) - new Date(a)) / 1000));
         const durac = terminadas.map((f) => seg(f.creado, f.ejecutado_en)).sort((a, b) => a - b);
         return res.json({
-          modo: MODO, motor: MOTOR, whatsapp: whatsappListo(),
+          modo: MODO, motor: MOTOR, listo: motorListo(), whatsapp: whatsappListo(),
           ejecutor: { aviso: Boolean(process.env.GITHUB_DISPATCH_TOKEN), repo: repoEjecutor(), resultados: Boolean(process.env.CHATBOT_CLAVE_ANALISTA) },
           datos: ix ? {
             generado: ix.generado ? ix.generado.toISOString() : null,

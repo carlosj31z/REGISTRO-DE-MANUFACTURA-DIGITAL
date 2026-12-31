@@ -1,10 +1,10 @@
 // Servidor local para probar el chat web sin Vercel:
-//   node herramientas/chatbot/servidor_local.mjs [--simulado [--datos | --demo [--copias n]] [--ejecutor]] [--puerto 3000]
+//   node herramientas/chatbot/servidor_local.mjs [--simulado [--datos | --demo [--copias n]] [--bandeja] [--ejecutor]] [--puerto 3000]
 // Con --simulado no hace falta ninguna clave (Supabase en memoria). --datos carga los pocos RMD de prueba que usan las
 // pruebas automáticas y --demo un maestro inventado más grande, para ver el explorador lleno (--copias lo multiplica).
 // --ejecutor imita al ejecutor de GitHub Actions (toma las solicitudes «lista», avisa el avance y las termina), para ver el
-// seguimiento en vivo del chat. Sin --simulado usa las variables de entorno reales.
-// Abre http://localhost:3000/asistente
+// seguimiento en vivo del chat; --bandeja deja solicitudes en todos los estados. Sin --simulado usa las variables de entorno reales.
+// Abre http://localhost:3000/asistente (bandeja: http://localhost:3000/chatbot/index.html#analista=analista)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,6 +19,7 @@ if (process.argv.includes('--simulado')) {
   const datos = await import('./datos_prueba.mjs');
   if (process.argv.includes('--datos')) sim.tablas.rmd_dashboard_kv.push(...datos.kvDePrueba());
   if (process.argv.includes('--demo')) sim.tablas.rmd_dashboard_kv.push(...datos.kvDeDemostracion({ copias: Number(arg('--copias', 1)) }));
+  if (process.argv.includes('--bandeja')) sim.sembrar(datos.solicitudesDeMuestra());
   if (process.argv.includes('--ejecutor')) {
     setInterval(() => {
       const ahora = Date.now();
@@ -38,7 +39,7 @@ if (process.argv.includes('--simulado')) {
   }
 }
 const { default: chatbot } = await import('../../api/chatbot.js');
-const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
