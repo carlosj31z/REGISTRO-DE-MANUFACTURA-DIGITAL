@@ -56,6 +56,7 @@
     sincronizar: '<path d="M19.500 12a7.500 7.500 0 0 1-13.300 4.800M4.500 12a7.500 7.500 0 0 1 13.300-4.800"/><path d="M18.300 3.500v4h-4M5.700 20.500v-4h4"/>',
     elegir: '<path d="M10.500 6.500H20M10.500 12H20M10.500 17.500H20"/><path d="m3.800 6.500 1.300 1.300 2.200-2.600M3.800 12l1.300 1.300 2.200-2.600M3.800 17.500l1.300 1.300 2.200-2.600"/>',
     tabla: '<rect x="4" y="5" width="16" height="14" rx="2.300"/><path d="M4 10h16M4 14.500h16M10 5v14"/>',
+    puntos: '<g fill="currentColor" stroke="none"><circle cx="5.500" cy="12" r="1.900"/><circle cx="12" cy="12" r="1.900"/><circle cx="18.500" cy="12" r="1.900"/></g>',
     ficha: '<rect x="4.500" y="4.500" width="15" height="15" rx="3"/><path d="M8.500 9h7M8.500 12.500h7M8.500 16h4"/>',
   };
   const molde = document.createElement('template');
@@ -113,12 +114,12 @@
 
   const ETAPA = { FABRICACION: 'Fabricación', ENVASE: 'Envase', RECUBRIMIENTO: 'Recubrimiento', INSPECCION: 'Inspección', ACONDICIONADO: 'Acondicionado' };
   const TILDES = { solidos: 'sólidos', liquidos: 'líquidos', semisolidos: 'semisólidos', esteriles: 'estériles', esteril: 'estéril', oftalmicas: 'oftálmicas', betalactamicos: 'betalactámicos' };
-  /** SAP guarda etapas y secciones en mayúsculas y sin tildes. */
   /** Pie de la barra lateral: «Datos de SAP al 31/12/2026 01:20.» en corto, con el texto completo al pasar el mouse. */
   const pieLateral = (t) => {
     const pie = $('lateral-frescura'); if (!pie) return;
     pie.textContent = t.replace(/^Datos de /, '').replace(/\/\d{4}\b/, '').replace(/\.$/, ''); pie.title = t;
   };
+  /** SAP guarda etapas y secciones en mayúsculas y sin tildes. */
   const oracion = (t) => ETAPA[t] || (t && t === t.toUpperCase() ? t.toLowerCase().replace(/[a-zñ]+/g, (w) => TILDES[w] || w).replace(/^./, (c) => c.toUpperCase()) : t || '');
   const enPlanta = (p) => (p ? `Planta ${p}` : '');
   const junto = (...partes) => partes.flat().filter(Boolean).join(' · ');
@@ -423,6 +424,62 @@
     return it.rmd ? conMenu(n, () => opcionesRmd(it)) : n;
   }
 
+  // ---------------------------------------------------------------- Excel
+
+  let hojaDeCalculo = null; // la librería se baja la primera vez que se pide un Excel
+  const conLibreria = () => {
+    hojaDeCalculo ||= new Promise((bien, mal) => {
+      document.head.append(el('script', { src: '/vendor/xlsx-js-style-1.2.0.bundle.js', onload: () => bien(window.XLSX), onerror: () => { hojaDeCalculo = null; mal(new Error('sin librería')); } }));
+    });
+    return hojaDeCalculo;
+  };
+  const colorEstado = (t) => (/^Vigente/.test(t) ? '15803D' : /^Suspendid/.test(t) ? '6B7280' : /devuelta|^Sin RMD/.test(t) ? 'B91C1C' : '1E40AF');
+
+  /** Los bytes del libro: títulos fijos, filtros y fechas de verdad; la hoja «Consulta» dice qué se pidió y de cuándo son los datos. */
+  function libro(X, d) {
+    const hoja = X.utils.aoa_to_sheet([d.columnas.map((c) => c.t), ...d.filas.map((r) => r.map((v, j) => (v === '' ? null : d.columnas[j].t === 'Sección' ? oracion(v) : v)))]), wb = X.utils.book_new(), fuente = { name: 'Calibri', sz: 10 };
+    const celda = { font: fuente, alignment: { vertical: 'top' }, numFmt: 'General' }, fecha = { ...celda, numFmt: 'dd/mm/yyyy' }, estilos = {};
+    const cabeza = { font: { ...fuente, bold: true, color: { rgb: 'FFFFFF' } }, fill: { patternType: 'solid', fgColor: { rgb: '1F2937' } }, alignment: { vertical: 'center', wrapText: true } };
+    d.columnas.forEach((c, j) => {
+      hoja[X.utils.encode_cell({ r: 0, c: j })].s = cabeza;
+      for (let i = 0; i < d.filas.length; i++) {
+        const n = hoja[X.utils.encode_cell({ r: i + 1, c: j })], v = d.filas[i][j];
+        if (!n) continue;
+        n.s = c.f ? fecha : celda;
+        if (c.f) Object.assign(n, { t: 'n', v: Date.UTC(+v.slice(0, 4), v.slice(5, 7) - 1, +v.slice(8, 10)) / 864e5 + 25569 });
+        if (/^Estado/.test(c.t)) n.s = estilos[colorEstado(v)] ||= { ...celda, font: { ...fuente, bold: true, color: { rgb: colorEstado(v) } } };
+      }
+    });
+    Object.assign(hoja, { '!cols': d.columnas.map((c) => ({ wch: c.a })), '!rows': [{ hpt: 30 }], '!autofilter': { ref: hoja['!ref'] } });
+    X.utils.book_append_sheet(wb, hoja, 'RMD');
+    const datos = X.utils.aoa_to_sheet([['Consulta', d.titulo], ['Filas', d.filas.length], ['Datos', d.frescura], ['Descargado', `${new Date().toLocaleDateString('es-PE')} ${hora(Date.now())}`], ['Origen', location.origin + location.pathname]]);
+    for (const k of Object.keys(datos)) if (k[0] !== '!') datos[k].s = { font: { ...fuente, bold: k[0] === 'A' }, alignment: { horizontal: 'left' } };
+    datos['!cols'] = [{ wch: 14 }, { wch: 70 }];
+    X.utils.book_append_sheet(wb, datos, 'Consulta');
+    // La librería no escribe filas fijas: se agregan en el XML de la primera hoja.
+    const zip = X.CFB.read(new Uint8Array(X.write(wb, { type: 'array', bookType: 'xlsx', bookSST: true, compression: true })), { type: 'array' });
+    const x = zip.FileIndex[zip.FullPaths.findIndex((p) => p.endsWith('xl/worksheets/sheet1.xml'))];
+    x.content = new TextEncoder().encode(new TextDecoder().decode(x.content).replace(/<sheetView workbookViewId="0"\s*\/>/, '<sheetView workbookViewId="0" tabSelected="1"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView>'));
+    return new Uint8Array(X.CFB.write(zip, { type: 'array', fileType: 'zip', compression: true }));
+  }
+
+  /** Descarga en Excel, con todas sus columnas, los RMD u órdenes de ese filtro. */
+  async function descargarExcel(filtro) {
+    const espera = setTimeout(() => avisoCorto('Preparando el Excel…', 'sincronizar'), 400);
+    try {
+      const [d, X] = await Promise.all([api({ accion: 'exportar', filtro }), conLibreria()]);
+      clearTimeout(espera);
+      if (d.sinDatos) return avisoCorto('Sin datos de SAP por ahora', 'alerta');
+      const url = URL.createObjectURL(new Blob([libro(X, d)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      el('a', { href: url, download: `${d.titulo.replace(/[^\wáéíóúñÁÉÍÓÚÑ.,%() -]+/g, ' ').slice(0, 90)} ${new Date().toLocaleDateString('sv-SE')}.xlsx` }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      avisoCorto(`Excel con ${plural(d.filas.length, 'fila', 'filas')}`);
+    } catch {
+      clearTimeout(espera);
+      avisoCorto('No se pudo descargar el Excel', 'alerta');
+    }
+  }
+
   // ---------------------------------------------------------------- explorador
 
   const SITUACIONES = [
@@ -446,7 +503,7 @@
     const chips = el('div', { class: 'situaciones', role: 'radiogroup', 'aria-label': 'Situación en SAP' });
     const total = el('span', { class: 'total', role: 'status' });
     const capsula = (nombre, clave) => {
-      const s = el('select', { 'aria-label': nombre, onchange: () => { f[clave] = s.value; cargar(); } }), n = el('span', 'capsula', s, ico('galon'));
+      const s = el('select', { 'aria-label': nombre, onchange: () => { f[clave] = s.value; cargar(); } }), n = el('span', { class: 'capsula', hidden: true }, s, ico('galon'));
       return { n, poner(opciones) {
         n.hidden = !opciones; if (!opciones) return;
         s.replaceChildren(el('option', { value: '' }, nombre), ...opciones.map(([v, t]) => el('option', { value: v, selected: v === f[clave] }, t)));
@@ -454,20 +511,27 @@
       } };
     };
     const etapa = capsula('Etapa', 'etapa'), planta = capsula('Planta', 'planta');
-    const botonElegir = boton({ class: 'ib chico', 'aria-label': 'Elegir varios', 'aria-pressed': 'false', title: 'Elegir varios para pedir sus plantillas o PDF', onclick: () => elegir(!elegidos) }, ico('elegir'));
+    const botonLista = boton({ class: 'ib chico', 'aria-label': 'Más opciones de la lista', 'aria-haspopup': 'menu', hidden: true, onclick: () => (elegidos ? elegir(false) : menu(botonLista, [
+      { titulo: 'Elegir varios', detalle: 'Para pedir sus plantillas o PDF', ico: 'elegir', hacer: () => elegir(true) },
+      { titulo: 'Descargar en Excel', detalle: total.textContent, ico: 'tabla', hacer: () => descargarExcel(filtros()) },
+    ])) }, ico('puntos'));
+    const filtros = () => ({ texto: f.texto, situacion: f.situacion, etapas: f.etapa ? [f.etapa] : [], planta: f.planta });
     const cuerpo = el('div', 'vista-cuerpo resultados');
     const cuantos = el('strong');
     const accionLote = (texto, clase, hacer) => boton({ class: `btn ${clase}`, onclick: hacer }, texto);
     const botonTodos = accionLote('Elegir todos', 'gris', () => { cuerpo.querySelectorAll('.fila[data-linaje]').forEach((n) => { if (n.getAttribute('aria-pressed') !== 'true' && elegidos.size < MAX_LOTE) n.click(); }); });
     const conElegidos = [
       accionLote('Plantillas', 'lleno', () => pedirLote('plantilla')), accionLote('PDF', '', () => pedirLote('pdf')),
-      boton({ class: 'ib chico', 'aria-label': 'Copiar como tabla', title: 'Copiar como tabla (para Excel)', onclick: copiarTabla }, ico('tabla')),
+      boton({ class: 'ib chico', 'aria-label': 'Excel', title: 'Llevar a Excel', 'aria-haspopup': 'menu', onclick: (ev) => menu(ev.currentTarget, [
+        { titulo: 'Descargar en Excel', ico: 'tabla', hacer: () => descargarExcel({ rmds: [...elegidos.keys()] }) },
+        { titulo: 'Copiar como tabla', ico: 'copiar', hacer: copiarTabla },
+      ]) }, ico('tabla')),
     ];
     const barra = el('div', { class: 'seleccion', hidden: true }, cuantos, botonTodos, conElegidos);
     const nodo = el('div', 'vista explorador',
       el('div', 'vista-cab',
         el('div', 'hoja-barra', el('h2', '', 'Explorar RMD'), boton({ class: 'texto-btn listo', onclick: () => cerrarVista(nodo) }, 'Listo')),
-        el('div', 'buscador', ico('lupa'), campo, limpiar), chips, el('div', 'filtros', total, etapa.n, planta.n, botonElegir)),
+        el('div', 'buscador', ico('lupa'), campo, limpiar), chips, el('div', 'filtros', total, etapa.n, planta.n, botonLista)),
       cuerpo, barra);
 
     const centinela = el('div', 'centinela');
@@ -488,6 +552,8 @@
     }
     const conCuenta = (c, nombre) => c && Object.entries(c).sort((a, b) => Object.keys(ETAPA).indexOf(a[0]) - Object.keys(ETAPA).indexOf(b[0])).map(([k, n]) => [k, `${nombre(k)} (${n})`]);
 
+    /** Sin lista que mostrar porque no hubo respuesta: tampoco hay nada que filtrar. */
+    function sinLista(...a) { total.textContent = ''; etapa.poner(null); planta.poner(null); botonLista.hidden = true; vacio(...a); }
     function vacio(icono, t, texto, accion) {
       cuerpo.replaceChildren(el('div', 'vacio', ico(icono), el('strong', '', t), el('span', '', texto), accion && boton({ class: 'btn', onclick: accion[1] }, accion[0])));
       grupo = null;
@@ -519,7 +585,7 @@
     }
 
     async function cargar(desde = 0) {
-      const t = ++turno, c = { accion: 'explorar', texto: f.texto, situacion: f.situacion, etapas: f.etapa ? [f.etapa] : [], planta: f.planta, offset: desde, limite: 40 };
+      const t = ++turno, c = { accion: 'explorar', ...filtros(), offset: desde, limite: 40 };
       trayendo = true;
       const espera = recordado(c) ? 0 : setTimeout(() => { if (!desde) { cuerpo.replaceChildren(giro()); grupo = null; } }, puestos && !desde ? 700 : 250);
       try {
@@ -528,8 +594,7 @@
         clearTimeout(espera);
         if (r.sinDatos) {
           if (reintentos++ < 3) { setTimeout(() => { if (t === turno) cargar(); }, 2500); if (!cuerpo.querySelector('.giro')) cuerpo.replaceChildren(giro()); return; }
-          total.textContent = '';
-          return vacio('sincronizar', 'Sin datos de SAP por ahora', 'El asistente igual puede atender sus pedidos en el chat.', ['Reintentar', () => { reintentos = 0; cargar(); }]);
+          return sinLista('sincronizar', 'Sin datos de SAP por ahora', 'El asistente igual puede atender sus pedidos en el chat.', ['Reintentar', () => { reintentos = 0; cargar(); }]);
         }
         reintentos = 0;
         if (!desde) {
@@ -538,7 +603,7 @@
           if (f.situacion === 'ordenes' && !f.texto && !f.etapa) ordenes = r.total;
           pintarChips(r.situaciones);
           etapa.poner(conCuenta(r.etapas, oracion) || (f.situacion === 'ordenes' ? Object.entries(ETAPA) : null)); planta.poner(conCuenta(r.plantas, (p) => p));
-          botonElegir.hidden = !r.total;
+          botonLista.hidden = !r.total;
           if (r.frescura) pieLateral(r.frescura);
           if (!r.total) {
             const filtrado = f.situacion || f.etapa || f.planta;
@@ -553,7 +618,7 @@
       } catch {
         if (t !== turno) return;
         clearTimeout(espera);
-        if (!desde) { total.textContent = ''; vacio('sincronizar', 'No se pudo cargar', 'Revise su conexión e intente de nuevo.', ['Reintentar', () => cargar()]); }
+        if (!desde) sinLista('sincronizar', 'No se pudo cargar', 'Revise su conexión e intente de nuevo.', ['Reintentar', () => cargar()]);
         else faltan = 0;
       } finally { if (t === turno) trayendo = false; }
     }
@@ -583,7 +648,9 @@
 
     function elegir(si) {
       elegidos = si ? new Map() : null;
-      botonElegir.setAttribute('aria-pressed', String(si));
+      botonLista.setAttribute('aria-pressed', String(si));
+      botonLista.setAttribute('aria-label', si ? 'Dejar de elegir' : 'Más opciones de la lista');
+      botonLista.replaceChildren(ico(si ? 'x' : 'puntos'));
       cuerpo.classList.toggle('eligiendo', si); barra.hidden = !si;
       cuerpo.querySelectorAll('.fila').forEach((n) => { if (si) n.setAttribute('aria-pressed', 'false'); else n.removeAttribute('aria-pressed'); });
       if (si) contarElegidos();
@@ -637,7 +704,7 @@
     const ver = (v) => junto(`v${v.version}, ${v.fecha || v.estado}`, v.fase, v.aplicados.length && `CC ${v.aplicados.join(', ')}`);
     return [
       `RMD ${r.rmd} - ${r.titulo}`, junto(oracion(r.etapa), enPlanta(r.planta), oracion(r.seccion)),
-      r.vigente && `Vigente: ${ver(r.vigente)}`, r.curso && `Ingresada: ${ver(r.curso)}. ${r.curso.nota}`, !r.vigente && r.suspendida && `Suspendida: ${ver(r.suspendida)}`,
+      r.vigente && `Vigente: ${ver(r.vigente)}`, r.curso && `Ingresada: ${ver(r.curso)}. ${r.curso.nota}`, !r.vigente && r.suspendida && `Suspendida: ${ver(r.suspendida)}${r.suspendida.motivo ? `, ${r.suspendida.motivo}` : ''}`,
       r.materiales.length && `Material: ${r.materiales.map((m) => m.codigo).join(', ')}`,
       r.ordenes.length && `Próximas órdenes: ${r.ordenes.map((o) => `${o.orden}${o.lote ? ` (lote ${o.lote})` : ''} ${o.inicio}`).join('; ')}`, r.frescura,
     ].filter(Boolean).join('\n');
@@ -660,7 +727,7 @@
     const dato = (k, v) => v && el('div', 'dato', el('dt', '', k), el('dd', '', v));
     const codigosCc = (l, pend) => l.length > 0 && el('span', 'cc', l.map((c) => boton({ class: pend && 'pend', title: `Ver los RMD con ${c}`, onclick: () => abrirExplorador({ texto: c }) }, c)));
     function datosVersion(v, conVersion) {
-      const filas = [conVersion && dato('Versión', `v${v.version}, ${v.fecha || v.estado.toLowerCase()}`), dato('Fase', v.fase), dato('CC aplicados', codigosCc(v.aplicados)), dato('CC pendientes', codigosCc(v.pendientes, true))].filter(Boolean);
+      const filas = [conVersion && dato('Versión', `v${v.version}, ${v.fecha || v.estado.toLowerCase()}`), dato('Fase', v.fase), conVersion && v.motivo && dato('Motivo', v.motivo.replace(/^./, (x) => x.toUpperCase())), dato('CC aplicados', codigosCc(v.aplicados)), dato('CC pendientes', codigosCc(v.pendientes, true))].filter(Boolean);
       return filas.length > 0 && el('dl', 'datos', filas);
     }
     const grupo = (t, ...hijos) => { const h = hijos.flat().filter(Boolean); return h.length ? [titulo(t), el('div', 'grupo', h)] : []; };
@@ -680,8 +747,10 @@
 
     function secciones(r) {
       const c = r.curso;
-      const versiones = r.versiones.map((v) => el('div', 'fila', el('span', 'fila-cuerpo', estado(`v${v.version} ${v.estado}`, TONO_VERSION[v.estado], v.fecha),
-        junto(v.fase, v.aplicados.length && v.aplicados.join(', ')) && el('span', 'fila-sub', junto(v.fase, v.aplicados.length && v.aplicados.join(', '))))));
+      const versiones = r.versiones.map((v) => {
+        const mas = junto(v.fase, v.aplicados.length && v.aplicados.join(', '), v.motivo !== 'por una nueva versión' && v.motivo && `suspendida ${v.motivo}`);
+        return el('div', 'fila', el('span', 'fila-cuerpo', estado(`v${v.version} ${v.estado}`, TONO_VERSION[v.estado], v.fecha), mas && el('span', 'fila-sub', mas)));
+      });
       const VISTAS = 4, resto = versiones.slice(VISTAS);
       const masVersiones = resto.length > 0 && boton({ class: 'fila mas-filas', onclick: (ev) => ev.currentTarget.replaceWith(...resto) }, `Ver las ${r.versiones.length} versiones`);
       return [
@@ -1029,7 +1098,13 @@
   function listaRmd(b, vivo) {
     return el('div', 'bloque lista', b.grupos.map((g) => [g.titulo && titulo(oracion(g.titulo)), el('div', 'grupo', g.items.map((it) => filaRmd({ ...it, detalleEstado: '' }, {
       sub: junto((it.detalle || '').split(' · ').map((t) => ETAPA[t] || t)), alTocar: () => { if (b.elegir && vivo.si) enviar(String(it.n), it.titulo); else if (it.linaje || it.rmd) abrirFicha(it); },
-    }))), g.nota && el('p', 'grupo-pie', g.nota)]));
+    }))), g.nota && el('p', 'grupo-pie', g.nota)]), b.filtro && pieLista(b));
+  }
+  /** Al pie de un listado del chat: el mismo en Excel o, si el explorador tiene esos filtros, completo en el explorador. */
+  function pieLista({ filtro, total, excel }) {
+    const { texto, cc, situacion = '', etapas = [], planta = '', revisor, desde } = filtro;
+    return el('div', 'ops', boton({ class: `btn${excel ? ' lleno' : ''}`, onclick: () => descargarExcel(filtro) }, 'Descargar en Excel'),
+      !revisor && !desde && etapas.length <= 1 && total > 1 && boton({ class: 'btn', onclick: () => abrirExplorador({ texto: texto || cc || '', situacion, etapa: etapas[0] || '', planta }) }, 'Ver en el explorador'));
   }
   function botones(opciones, vivo) {
     const volver = opciones.find((o) => o.valor === '0'), resto = opciones.filter((o) => o !== volver), nodos = [];
@@ -1184,7 +1259,7 @@
   const texto = el('textarea', { id: 'texto', rows: '1', placeholder: 'Escriba lo que necesita', 'aria-label': 'Mensaje', enterkeyhint: 'send', autocomplete: 'off' });
   const botonEnviar = boton({ class: 'enviar', 'aria-label': 'Enviar', 'data-vacio': true, onclick: mandar, onpointerdown: (ev) => ev.preventDefault() }, ico('subir'));
   const botonMas = boton({ class: 'mas', 'aria-label': 'Más opciones', 'aria-haspopup': 'menu', onclick: () => menu(botonMas, ['buscar', 'plantilla', 'pdf', 'habilitar', 'decimales', 'consulta', 'faq'].map((k) => ({ titulo: ACCIONES[k].titulo, tesela: [ACCIONES[k].icono, ACCIONES[k].color], hacer: () => hacerAccion(k) }))) }, ico('mas'));
-  const sugerencias = el('div', { class: 'flotante sugerencias con-tesela', role: 'listbox', 'aria-label': 'Sugerencias', hidden: true });
+  const sugerencias = el('div', { class: 'flotante sugerencias', role: 'listbox', 'aria-label': 'Sugerencias', hidden: true });
   $('redactor').append(sugerencias, botonMas, el('label', 'campo', texto, botonEnviar));
 
   const ajustarTexto = () => { texto.style.height = 'auto'; texto.style.height = `${Math.min(texto.scrollHeight, 136)}px`; botonEnviar.toggleAttribute('data-vacio', !texto.value.trim()); };

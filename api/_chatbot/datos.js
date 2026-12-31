@@ -581,7 +581,7 @@ function movimiento(r) {
     const f = r.flujo || {}, en = r.ingresada ? `v${r.ingresada.version}` : '';
     const m = [
       r.paso === 'devuelta' && f.fechaDevuelto && [f.fechaDevuelto, `${en} devuelta`],
-      ['produccion', 'aprobada'].includes(r.paso) && f.envioJefe && [f.envioJefe, `${en} enviada a Producción`],
+      ['produccion', 'aprobada'].includes(r.paso) && f.envioJefe && [f.envioJefe, `${en} enviada`],
       r.fechaIngreso && [r.fechaIngreso, `${en} ingresada`],
       r.fechaAutorizacion && [r.fechaAutorizacion, `v${r.vigente.version} autorizada`],
     ].filter(Boolean).sort((a, b) => b[0] - a[0])[0];
@@ -646,26 +646,31 @@ function agrupar(filas) {
   return grupos;
 }
 
+/** Los RMD que entran con esos filtros, en su orden, y lo que hace falta para contar los demás. */
+function seleccionar(ix, { texto = '', situacion = '', etapas = [], planta = '' }) {
+  const v = String(texto || '').trim(), S = SITUACIONES[situacion] || null;
+  const b = v ? buscarTexto(ix, v) : { fams: visibles(ix), notas: null, parecidos: false };
+  const enEtapa = (r) => !etapas.length || etapas.includes(r.etapa), enPlanta = (r) => !planta || r.planta === planta, enSituacion = (r) => !S || S.de(r);
+  const deEtapaYPlanta = b.fams.filter((r) => enEtapa(r) && enPlanta(r)), fams = deEtapaYPlanta.filter(enSituacion);
+  const porFecha = S ? S.fecha : (r) => { const m = movimiento(r); return m && m.fecha; };
+  const conFecha = situacion !== 'suspendidos' && !v;
+  if (conFecha) fams.sort((a, c) => (S && S.antiguos ? -1 : 1) * recientes(porFecha)(a, c) || porEtapaYNombre(a, c));
+  else fams.sort((a, c) => Number(esRea(a)) - Number(esRea(c)) || porEtapaYNombre(a, c));
+  return { S, b, fams, deEtapaYPlanta, enEtapa, enPlanta, enSituacion, porFecha, conFecha };
+}
+
 /**
  * Una página del explorador: lo que hay en el portal con esos filtros, y cuántos hay de cada situación, etapa y planta para
  * seguir acotando. Sin texto, lo más reciente primero (o lo que espera hace más, en aprobación).
  */
 export function explorador(ix, { texto = '', situacion = '', etapas = [], planta = '', offset = 0, limite = 40, ahora = new Date() } = {}) {
   if (situacion === 'ordenes') return exploradorOrdenes(ix, { texto, etapas, offset, limite });
-  const v = String(texto || '').trim(), S = SITUACIONES[situacion] || null;
-  const b = v ? buscarTexto(ix, v) : { fams: visibles(ix), notas: null, parecidos: false };
-  const enEtapa = (r) => !etapas.length || etapas.includes(r.etapa), enPlanta = (r) => !planta || r.planta === planta, enSituacion = (r) => !S || S.de(r);
-  const deEtapaYPlanta = b.fams.filter((r) => enEtapa(r) && enPlanta(r));
-  const fams = deEtapaYPlanta.filter(enSituacion);
-  const porFecha = S ? S.fecha : (r) => { const m = movimiento(r); return m && m.fecha; };
-  const conFecha = situacion !== 'suspendidos' && !v;
-  if (conFecha) fams.sort((a, c) => (S && S.antiguos ? -1 : 1) * recientes(porFecha)(a, c) || porEtapaYNombre(a, c));
-  else fams.sort((a, c) => Number(esRea(a)) - Number(esRea(c)) || porEtapaYNombre(a, c));
+  const { S, b, fams, deEtapaYPlanta, enEtapa, enPlanta, enSituacion, porFecha, conFecha } = seleccionar(ix, { texto, situacion, etapas, planta });
   const pagina = fams.slice(offset, offset + limite).map((r) => {
     const m = movimiento(r);
     return {
       grupo: conFecha ? tramo(porFecha(r), ahora) : nombreEtapa(r.etapa), linaje: r.linaje, rmd: r.rmd, titulo: r.desc || `RMD ${r.rmd}`, etapa: r.etapa, planta: r.planta,
-      detalle: (b.notas && b.notas.get(r.linaje)) || (S && DETALLE[situacion] ? DETALLE[situacion](r) : m ? m.texto : ''), etiqueta: r.chip.etiqueta, tono: r.chip.tono,
+      detalle: (b.notas && b.notas.get(r.linaje)) || (S && DETALLE[situacion] ? DETALLE[situacion](r) : m ? m.texto : r.motivoSusp), etiqueta: r.chip.etiqueta, tono: r.chip.tono,
     };
   });
   const cuenta = (campo, lista) => { const c = {}; for (const r of lista) if (r[campo]) c[r[campo]] = (c[r[campo]] || 0) + 1; return c; };
@@ -696,6 +701,49 @@ function exploradorOrdenes(ix, { texto = '', etapas = [], offset = 0, limite = 4
   return {
     total: lista.length, mas: Math.max(0, lista.length - offset - pagina.length), grupos: agrupar(pagina), parecidos: false,
     sinVigente: lista.filter((x) => !x.fams.some((f) => f.vigente)).length, situaciones: null, etapas: null, plantas: null, frescura: textoFrescura(ix),
+  };
+}
+
+const FECHA = 'fecha';
+// Columnas del Excel: [título, ancho, valor, tipo].
+const COLUMNAS_RMD = [
+  ['RMD', 13, (r) => r.rmd], ['Descripción', 48, (r) => r.desc], ['Etapa', 15, (r) => nombreEtapa(r.etapa)], ['Planta', 8, (r) => r.planta], ['Sección', 20, (r) => r.seccion],
+  ['Material', 12, (r) => r.material], ['Estado', 18, (r) => r.chip.etiqueta], ['Versión vigente', 9, (r) => (r.vigente ? r.vigente.version : '')], ['Autorizada', 11, (r) => diaLima(r.fechaAutorizacion), FECHA],
+  ['Versión en curso', 9, (r) => (r.ingresada ? r.ingresada.version : '')], ['Ingresada', 11, (r) => diaLima(r.fechaIngreso), FECHA], ['Enviada a Producción', 12, (r) => diaLima(envio(r)), FECHA],
+  ['Jefe', 28, (r) => (r.flujo ? nombrar(r.flujo.jefes) : '')], ['Gerente', 28, (r) => (r.flujo ? nombrar(r.flujo.gerentes) : '')],
+  ['Motivo (devuelta o suspendida)', 36, (r) => (r.paso === 'devuelta' && r.flujo ? String(r.flujo.motivo || '').replace(/\s+/g, ' ').slice(0, 600) : r.motivoSusp ? primeraMayuscula(r.motivoSusp) : '')],
+  ['CC aplicados', 26, (r) => [...new Set([...(r.ccEnCurso ? r.ccEnCurso.aplicados : []), ...(r.ccVigente ? r.ccVigente.aplicados : [])])].join(', ')],
+  ['CC pendientes', 18, (r) => ((r.ccEnCurso || r.ccVigente || {}).pendientes || []).join(', ')],
+  ['Próxima orden', 13, (r) => (r.ops[0] ? r.ops[0].orden : '')], ['Lote', 11, (r) => (r.ops[0] ? r.ops[0].lote : '')], ['Inicio de la orden', 11, (r) => (r.ops[0] ? diaLima(r.ops[0].inicio) : ''), FECHA],
+];
+const COLUMNAS_ORDEN = [
+  ['Inicio', 11, (x) => diaLima(x.op.inicio), FECHA], ['Orden', 13, (x) => x.op.orden], ['Lote', 11, (x) => x.op.lote], ['Material', 12, (x) => x.op.material],
+  ['Producto', 48, (x) => x.op.desc || (x.f && x.f.desc) || ''], ['Planta', 8, (x) => ({ 1020: 'ATE', 1021: 'LIMA' })[x.op.centro] || (x.f && x.f.planta) || ''], ['Etapa', 15, (x) => (x.f ? nombreEtapa(x.f.etapa) : '')],
+  ['RMD', 13, (x) => (x.f ? x.f.rmd : '')], ['Estado del RMD', 20, (x) => (x.f ? x.f.chip.etiqueta : 'Sin RMD')], ['Con RMD vigente', 10, (x) => (x.f && x.f.vigente ? 'Sí' : 'No')],
+];
+
+/**
+ * Lo que muestra el explorador (o un listado del chat), completo y por columnas, para llevarlo a Excel. rmds: solo esos.
+ * @returns {{titulo: string, columnas: {t: string, a: number, f?: true}[], filas: (string|number)[][], frescura: string}}
+ */
+export function exportar(ix, f = {}) {
+  const S = SITUACIONES[f.situacion] || null, columnas = f.situacion === 'ordenes' ? COLUMNAS_ORDEN : COLUMNAS_RMD;
+  let filas;
+  if (f.situacion === 'ordenes') {
+    const v = String(f.texto || '').trim(), codigo = v && RE_CODIGO_ESCRITO.test(v.toUpperCase()) ? v.toUpperCase() : '';
+    filas = proximasOrdenes(ix, { etapas: f.etapas || [], texto: codigo ? '' : v, limite: Infinity }).ordenes
+      .filter((x) => !codigo || [x.op.orden, x.op.lote, x.op.material].some((k) => k && k.startsWith(codigo)))
+      .flatMap((x) => (x.fams.length ? x.fams.map((r) => ({ op: x.op, f: r })) : [{ op: x.op, f: null }]));
+  } else if (f.rmds && f.rmds.length) {
+    const s = new Set(f.rmds);
+    filas = visibles(ix).filter((r) => s.has(r.rmd)).sort(porEtapaYNombre);
+  } else if (f.cc) filas = buscarCc(ix, f.cc).map((r) => resumenFamilia(ix, r.linaje));
+  else if (f.desde || f.hasta || (f.revisor && f.revisor.length)) filas = filtrar(ix, f).familias;
+  else filas = seleccionar(ix, f).fams;
+  const que = f.situacion === 'ordenes' ? 'Próximas órdenes' : f.rmds && f.rmds.length ? 'RMD elegidos' : S ? S.nombre : 'RMD';
+  return {
+    titulo: [que, ...(f.etapas || []).map(nombreEtapa), f.planta && `Planta ${f.planta}`, f.texto || f.cc].filter(Boolean).join(' - '),
+    columnas: columnas.map(([t, a, , tipo]) => ({ t, a, ...(tipo ? { f: true } : {}) })), filas: filas.slice(0, 20000).map((r) => columnas.map((c) => c[2](r) ?? '')), frescura: textoFrescura(ix),
   };
 }
 

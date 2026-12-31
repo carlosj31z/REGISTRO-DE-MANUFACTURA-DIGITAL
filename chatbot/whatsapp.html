@@ -113,7 +113,7 @@
   .fila > .ico.tenue { width: 1.0625rem; height: 1.0625rem; color: var(--texto-3); }
   div.fila.fila-sub { color: var(--texto-2); min-height: 0; }
   .est { display: inline-flex; align-items: baseline; gap: .375rem; font-size: .8125rem; line-height: 1.35; font-weight: 560; letter-spacing: 0; color: var(--c-texto, var(--texto-2)); }
-  .est::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: var(--c, var(--tenue)); flex: none; align-self: center; }
+  .est::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: var(--c, var(--tenue)); flex: none; align-self: flex-start; margin-top: calc((1.35em - .5rem) / 2); }
   .est em { font-style: normal; font-weight: 400; color: var(--texto-2); }
   .ok { --c: var(--ok); --c-texto: var(--ok-texto); } .curso { --c: var(--curso); --c-texto: var(--curso-texto); }
   .alerta { --c: var(--alerta); --c-texto: var(--alerta-texto); } .error { --c: var(--error); --c-texto: var(--error-texto); }
@@ -192,6 +192,7 @@
   .ops { display: flex; flex-wrap: wrap; gap: .5rem; }
   .ops .btn { background: var(--tarjeta); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tinte) 42%, transparent); min-height: 2.375rem; border-radius: 1.25rem; padding-inline: 1rem; }
   .ops .btn.lleno { background: var(--burbuja); box-shadow: none; }
+  .lista > .ops { margin-top: .625rem; }
   .ops-lista { display: grid; gap: .5rem; }
   .ops-lista .fila-titulo { font-weight: 480; color: var(--tinte-texto); }
   .ops-lista .fila-titulo + .fila-sub { margin-top: .0625rem; }
@@ -205,6 +206,7 @@
   .datos { display: grid; }
   .dato { position: relative; display: grid; grid-template-columns: minmax(5.75rem, 30%) 1fr; gap: .75rem; padding: .5625rem 1rem; font-size: .9375rem; line-height: 1.36; }
   .dato::before { content: ""; position: absolute; top: 0; right: 0; left: 1rem; height: .5px; background: var(--linea); }
+  .grupo > .datos:first-child > .dato:first-child::before { display: none; }
   .dato dt { color: var(--texto-2); }
   .dato dd { overflow-wrap: anywhere; }
   .rmd .fila::before { content: ""; position: absolute; top: 0; right: 0; left: 1rem; height: .5px; background: var(--linea); }
@@ -392,8 +394,8 @@
 
   /* ---------- PC ---------- */
   @media (min-width: 900px) {
-    :root { --cuerpo: 1rem; }
-    .app { grid-template-columns: clamp(20rem, 27vw, 25rem) minmax(0, 1fr); }
+    :root { --cuerpo: 1rem; --lado: clamp(20rem, 25vw, 25rem); }
+    .app { grid-template-columns: var(--lado) minmax(0, 1fr); }
     .solo-celular { display: none !important; }
     .lateral { display: flex; flex-direction: column; min-height: 0; background: var(--lateral); box-shadow: .5px 0 0 var(--linea); position: relative; z-index: 4; --fondo: var(--lateral); }
     .lateral-cab { flex: none; padding: .75rem 1rem .625rem; }
@@ -429,7 +431,7 @@
     ::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-thumb { background: var(--relleno-2); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; } ::-webkit-scrollbar-track { background: none; }
   }
   @media (min-width: 1240px) {
-    .app.con-panel { grid-template-columns: clamp(19rem, 24vw, 25rem) minmax(0, 1fr) 26.25rem; }
+    .app.con-panel { grid-template-columns: var(--lado) minmax(0, 1fr) 26.25rem; }
   }
   @media (min-width: 640px) and (max-width: 899px) {
     .cifras { grid-template-columns: repeat(4, minmax(0, 1fr)); }

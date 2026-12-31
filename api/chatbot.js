@@ -4,7 +4,7 @@ import { atender, reiniciarConversacion, motorListo, MOTOR } from './_chatbot/mo
 import { MODO } from './_chatbot/solicitudes.js';
 import { sb, enc } from './_chatbot/supabase.js';
 import { despertarEjecutor, enviarWhatsApp, notificarAvance, notificarResultado, repoEjecutor, textoParaPersona, whatsappListo } from './_chatbot/avisos.js';
-import { datosSap, panorama, explorador, ficha, sugerir, SITUACIONES, ETAPAS } from './_chatbot/datos.js';
+import { datosSap, panorama, explorador, exportar, ficha, sugerir, SITUACIONES, ETAPAS } from './_chatbot/datos.js';
 import { entender } from './_chatbot/entender.js';
 
 export const config = { maxDuration: 60 };
@@ -62,11 +62,16 @@ async function explorar(b, res) {
     const texto = corto(b.texto), x = entender(texto);
     return res.json({ sugerencias: x.intencion && x.intencion !== 'explorar' ? [] : sugerir(ix, texto, 5) });
   }
-  const situacion = b.situacion === 'ordenes' || SITUACIONES[b.situacion] ? b.situacion : '';
-  return res.json(explorador(ix, {
-    texto: corto(b.texto), situacion, etapas: (Array.isArray(b.etapas) ? b.etapas : []).filter((e) => ETAPAS.includes(e)),
-    planta: PLANTAS.includes(b.planta) ? b.planta : '', offset: entero(b.offset, 0, 100000, 0), limite: entero(b.limite, 1, 60, 40),
-  }));
+  const textos = (l, max) => (Array.isArray(l) ? l : []).slice(0, max).map((t) => corto(t, 60)).filter(Boolean);
+  const filtro = (f) => ({
+    texto: corto(f.texto), situacion: f.situacion === 'ordenes' || Object.hasOwn(SITUACIONES, f.situacion || '') ? f.situacion : '',
+    etapas: textos(f.etapas, 5).filter((e) => ETAPAS.includes(e)), planta: PLANTAS.includes(f.planta) ? f.planta : '',
+  });
+  if (b.accion === 'exportar') {
+    const f = b.filtro && typeof b.filtro === 'object' ? b.filtro : {}, dia = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d : '');
+    return res.json(exportar(ix, { ...filtro(f), cc: corto(f.cc, 20), rmds: textos(f.rmds, 200), revisor: textos(f.revisor, 20), desde: dia(f.desde), hasta: dia(f.hasta) }));
+  }
+  return res.json(explorador(ix, { ...filtro(b), offset: entero(b.offset, 0, 100000, 0), limite: entero(b.limite, 1, 60, 40) }));
 }
 
 export default async function handler(req, res) {
@@ -98,6 +103,7 @@ export default async function handler(req, res) {
 
       case 'resumen':
       case 'explorar':
+      case 'exportar':
       case 'ficha':
       case 'sugerir':
         return await explorar(b, res);

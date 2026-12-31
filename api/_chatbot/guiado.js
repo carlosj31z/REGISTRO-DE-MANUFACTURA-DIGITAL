@@ -112,6 +112,8 @@ const RE_MISMO = /\b(el|la|del|de la) mism[oa]\b|\bmism[oa] (lote|rmd|material|p
 // Un listado que se pide completo, aunque se esté viendo otra lista.
 const RE_GENERAL = /\bque (?:rmds?|falta|hay|se|tiene|esta|estan|devolvi\w*)\b|\bcuant[oa]s (?:rmds?|hay)\b|\b(?:lista|listado|todos los|todas las)\b|\brmds? (?:suspendid|autorizad|ingresad|devuelt|en |por )/;
 const RE_EN_SAP = /\b(confirm\w*|verific\w*|consult\w*|revis\w*) (\w+ ){0,3}en sap\b|\b(directo|directamente) en sap\b|\ben sap ahora\b/;
+const EN_LA_PAGINA = 'El Excel se descarga desde la página del asistente (status-rmd.vercel.app/asistente).';
+const RE_EXCEL = /\b(?:excel|xlsx?|hoja de calculo|exporta\w*)\b/;
 const RE_TAMBIEN = /\b(tambien|ademas|agrega\w*|anade\w*|suma\w*|y el|y los|otro mas)\b/;
 
 const datos = () => D.datosSap().catch(() => null);
@@ -520,7 +522,7 @@ async function buscarPorNombre(texto, etapas = [], planta = '') {
 }
 
 // Palabras de un pedido que no son parte del nombre del producto («muéstrame qué rmd hay de …», «necesito la plantilla de …»).
-const RE_NO_NOMBRE = /\b(busc\w*|busq\w*|ficha|explorar|ver|muestr\w*|mostrar\w*|dame|deme|denme|quier\w*|necesit\w*|solicit\w*|requier\w*|informacion|info|datos|estado|estatus|status|flujo|aprobacion|vigentes?|ultim[ao]s?|version(es)?|autorizad\w*|ingresad\w*|suspendid\w*|plantillas?|borrador(es)?|pdf|master|maestro|que|cual(es)?|hay|tien\w*|exist\w*|es|son|esta|estan|quien|para|produccion|por|favor|mi|me|se|con|sobre|hola|buen[oa]s?|dias?|tardes|noches|pued\w*|podr\w*|pasa\w*|envi\w*|habilit\w*|pasos?|decimal\w*|cambi\w*|configur\w*|registr\w*|desde|orden(es)?|proxim[ao]s?|siguientes?|lotes?|numero|est[eao]s?|es[eao]s?|devuelt\w*|devolvi\w*|rechaz\w*|autoriz\w*|falta\w*|pendientes?|revision|revis\w*|curso|actualizacion|sol[oa]|solamente|list\w*|ayer|mes|pasad[oa]|enero|febrero|marzo|abril|mayo|junio|julio|agosto|setiembre|septiembre|octubre|noviembre|diciembre|item|items|punto|puntos|actualizar|vien\w*|vendr\w*|programad\w*|semana|hoy|manana|rmd|rmds|como|donde|cuando|cuantos|cuantas|si|no|un|una|uno|otro|otra|todo|toda|gracias|urgente|jefe|gerente|unidad)\b/g;
+const RE_NO_NOMBRE = /\b(excel|xlsx?|exporta\w*|descarg\w*|hoja|calculo|archivo|cuadro|reporte|tabla|busc\w*|busq\w*|ficha|explorar|ver|muestr\w*|mostrar\w*|dame|deme|denme|quier\w*|necesit\w*|solicit\w*|requier\w*|informacion|info|datos|estado|estatus|status|flujo|aprobacion|vigentes?|ultim[ao]s?|version(es)?|autorizad\w*|ingresad\w*|suspendid\w*|plantillas?|borrador(es)?|pdf|master|maestro|que|cual(es)?|hay|tien\w*|exist\w*|es|son|esta|estan|quien|para|produccion|por|favor|mi|me|se|con|sobre|hola|buen[oa]s?|dias?|tardes|noches|pued\w*|podr\w*|pasa\w*|envi\w*|habilit\w*|pasos?|decimal\w*|cambi\w*|configur\w*|registr\w*|desde|orden(es)?|proxim[ao]s?|siguientes?|lotes?|numero|est[eao]s?|es[eao]s?|devuelt\w*|devolvi\w*|rechaz\w*|autoriz\w*|falta\w*|pendientes?|revision|revis\w*|curso|actualizacion|sol[oa]|solamente|list\w*|ayer|mes|pasad[oa]|enero|febrero|marzo|abril|mayo|junio|julio|agosto|setiembre|septiembre|octubre|noviembre|diciembre|item|items|punto|puntos|actualizar|vien\w*|vendr\w*|programad\w*|semana|hoy|manana|rmd|rmds|como|donde|cuando|cuantos|cuantas|si|no|un|una|uno|otro|otra|todo|toda|gracias|urgente|jefe|gerente|unidad)\b/g;
 const RE_PLANTA = /\b(?:planta\s*(?:de\s+)?(ate|lima|1|2)|(p1|p2)|(?:de|en|fabricacion|fab|envase|env|recubrimiento|inspeccion|acondicionado|aco)[\s,]+(ate|lima))\b/;
 /** Planta nombrada en el mensaje («planta lima», «en ate», «P1»). */
 const plantaDe = (t) => { const m = plano(t).match(RE_PLANTA); return m ? { ate: 'ATE', 1: 'ATE', p1: 'ATE', lima: 'LIMA', 2: 'LIMA', p2: 'LIMA' }[m[1] || m[2] || m[3]] : ''; };
@@ -620,6 +622,17 @@ function presentarGrupos(grupos, { elegir: escoger = false } = {}) {
 const pedirVarias = (n, total) => `Pedir las ${n} plantillas${n === total ? '' : ' disponibles'}`;
 
 /** Los RMD de una lista por etapa, o por situación del control de cambio. */
+/** Cómo se pide esa misma lista en el explorador del chat web o en Excel, o null si es una lista suelta. */
+const filtroDeLista = (o) => {
+  switch (o && o.tipo) {
+    case 'nombre': return { texto: o.q, etapas: o.etapas || [], planta: o.planta || '' };
+    case 'ordenes': return { situacion: 'ordenes', texto: o.texto || '', etapas: o.etapas || [] };
+    case 'cc': return { cc: o.codigo };
+    case 'filtro': return { situacion: o.situacion, texto: o.texto || '', etapas: o.etapas || [], planta: o.planta || '', ...(o.revisor && o.revisor.length ? { revisor: o.revisor } : {}), ...(o.desde ? { desde: o.desde, hasta: o.hasta } : {}) };
+    default: return null;
+  }
+};
+
 function gruposDeFamilias(fams, situacion = '') {
   const grupos = [];
   fams.forEach((f, i) => {
@@ -772,7 +785,7 @@ export async function atender(quien, texto) {
   const est = await cargar(quien.contacto);
   const { paso } = est;
   let { d, ctx } = est;
-  const x = entender(t);
+  const x = entender(t), excel = RE_EXCEL.test(plano(t));
 
   const responder = async (nuevoPaso, salida, datosNuevos = d, solicitudes = [], extra = {}) => {
     const c = extra.ctx !== undefined ? extra.ctx : ctx;
@@ -839,8 +852,10 @@ export async function atender(quien, texto) {
     const cabeza = [...notas, titulo].filter(Boolean).join('\n');
     const ix = await datos();
     const nota = [total > vista.length ? `Se muestran ${vista.length} de ${total}. Para acotar escriba, por ejemplo, «solo envase», «planta Lima» o parte del nombre.` : '', pie, D.textoFrescura(ix)].filter(Boolean).join(' ');
-    const l = vista.map((r) => r.linaje);
-    return responder('explorar', [cabeza, filas, nota, cola].filter(Boolean).join('\n\n'), { l, lp: listas.map((r) => r.linaje), origen: origen || { tipo: 'lista', l } }, [], {
+    const l = vista.map((r) => r.linaje), filtro = filtroDeLista(origen);
+    if (filtro) Object.assign(bloque, { filtro, total });
+    if (excel) bloque.excel = true;
+    return responder('explorar', [cabeza, filas, nota, excel && EN_LA_PAGINA, cola].filter(Boolean).join('\n\n'), { l, lp: listas.map((r) => r.linaje), origen: origen || { tipo: 'lista', l } }, [], {
       bloques: [...(cabeza ? [{ tipo: 'texto', texto: cabeza }] : []), bloque, ...(nota ? [{ tipo: 'nota', texto: nota }] : []), { tipo: 'texto', texto: elecciones.join('\n') }],
     });
   };
@@ -959,6 +974,16 @@ export async function atender(quien, texto) {
       titulo: `Órdenes próximas${de ? ` de ${de}` : ''}: ${r.total}${r.sinVigente ? `, ${r.sinVigente} sin un RMD vigente` : ', todas con su RMD vigente'}.`,
       pie: r.total > r.ordenes.length ? 'Escriba «órdenes de envase» o «órdenes de <producto>» para acotar.' : '',
       grupos, conLote: false, origen: { tipo: 'ordenes', etapas, texto },
+    });
+  };
+
+  // «todos los RMD en Excel»: sin nada que listar aquí, solo la descarga.
+  const responderTodo = async () => {
+    const ix = await datos();
+    if (!ix) return responderMenu('menu', 'Ahora no tengo los datos de SAP para armar el Excel. Intente en unos minutos, por favor.');
+    const { total } = D.panorama(ix), cabeza = `SAP tiene ${total.toLocaleString('es-PE')} RMD Autorizados, Ingresados o Suspendidos. Puede descargarlos todos o pedir solo una parte, por ejemplo «suspendidos de ATE en Excel».`;
+    return responder('menu', `${cabeza} ${EN_LA_PAGINA}\n\n0. Volver al menú`, {}, [], {
+      bloques: [{ tipo: 'texto', texto: cabeza }, { tipo: 'lista', grupos: [], filtro: {}, total, excel: true }, { tipo: 'nota', texto: D.textoFrescura(ix) }, { tipo: 'texto', texto: '0. Volver al menú' }],
     });
   };
 
@@ -1169,7 +1194,7 @@ export async function atender(quien, texto) {
     if (intencion === 'explorar' || intencion === 'ordenes') {
       const nombre = nombreDelMensaje(await datos(), t), etapas = L.etapasDeTexto(t);
       if (intencion === 'ordenes') return responderOrdenes({ etapas, texto: nombre });
-      return nombre ? explorarTexto(nombre, { etapas, planta: plantaDe(t) }) : arrancar('buscar');
+      return nombre ? explorarTexto(nombre, { etapas, planta: plantaDe(t) }) : excel ? responderTodo() : arrancar('buscar');
     }
     // «Habilitar el paso a texto para ingresar…»: cambiar el tipo de dato lo hace el analista.
     if (intencion === 'habilitar' && xx.tipoDato && !xx.que && !xx.predNum) {
@@ -1652,6 +1677,7 @@ export async function atender(quien, texto) {
     const nombre = nombreDelMensaje(await datos(), t), etapas = L.etapasDeTexto(t), planta = plantaDe(t);
     const b = !conDatos && pareceNombre(nombre) ? await buscarPorNombre(nombre, etapas, planta) : null;
     const esProducto = Boolean(b && b.total && b.exacto);
+    if (excel && !esProducto && !conDatos && !x.numeros.length) return /\bordenes\b/.test(plano(t)) ? responderOrdenes({ etapas, texto: '' }) : responderTodo();
     if (esProducto && !x.pregunta && t.split(/\s+/).length <= 14) return explorarTexto(nombre, { etapas, planta });
     const r = responderPregunta(t);
     if (r && (x.pregunta || r.puntaje >= 6)) return responderDuda(r);

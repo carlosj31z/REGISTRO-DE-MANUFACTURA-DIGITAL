@@ -16,7 +16,7 @@ export const numerosDe = (texto) => [...new Set([...String(texto || '').matchAll
 export const esProcesoMenor = (n) => n.split('.').length === 4;
 
 // «Habilitar para Producción» = quitar la casilla Estado CC (lo registra Producción y no Calidad en Operaciones).
-export const RE_CC = /habilit\w*\b(?:(?!\b(?:decimal|predecesor|depend|plantilla))[^;\n]){0,80}?\b(?:para|a) produccion\b|para que (lo |los )?(registre|llene|firme|anote) produccion|(casilla|check|estado) (de )?cc\b|quitar (el |la )?(check|casilla)|lo (registra|llena) calidad|le toca a calidad|solo (deja|puede) calidad|registr\w* produccion/;
+export const RE_CC = /\d(?:\.\d{1,3})+(?:[\s,ye]+\d{1,2}(?:\.\d{1,3})+)*\s+(?:(?:que|se|debe\w*|tiene\w*|pas\w+)\s+)*(?:para|a) produccion\b|\bpas\w+ a produccion (?:(?:el|los|pasos?|puntos?|items?) )*\d{1,2}\.\d|habilit\w*\b(?:(?!\b(?:decimal|predecesor|depend|plantilla))[^;\n]){0,80}?\b(?:para|a) produccion\b|para que (lo |los )?(registre|llene|firme|anote) produccion|(casilla|check|estado) (de )?cc\b|quitar (el |la )?(check|casilla)|lo (registra|llena) calidad|le toca a calidad|solo (deja|puede) calidad|registr\w* produccion/;
 export const RE_SIN_PRED = /sin predecesor|(quitar|retir\w*|elimin\w*|sac\w*) (el |los |de |del |su |sus )?predecesor\w*|\bno (?:debe |deberia |tiene que |tenga que )?depend(?:a|e|an|en|er)\b|sin depende|ningun predecesor/;
 // «que no dependa del 4.4.9 sino del 4.4.5»: el que vale es el segundo.
 const RE_SINO = /\bsino\b(?: que)?(?: \w+){0,3}?\s+(\d{1,2}(?:\.\d{1,3}){2})(?![\d.])/;
