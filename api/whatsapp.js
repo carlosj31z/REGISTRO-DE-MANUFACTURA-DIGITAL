@@ -6,6 +6,7 @@ import { waitUntil } from '@vercel/functions';
 import { atender, reiniciarConversacion } from './_chatbot/motor.js';
 import { respuestaDelAnalista } from './_chatbot/solicitudes.js';
 import { sb, enc } from './_chatbot/supabase.js';
+import { anotarUso } from './_chatbot/vivo.js';
 import { despertarEjecutor, enviarWhatsApp, resumenSolicitud } from './_chatbot/avisos.js';
 
 export const config = { maxDuration: 60, api: { bodyParser: false } };
@@ -98,6 +99,7 @@ async function procesar(valor) {
         await enviarWhatsApp(numero, 'Listo, empezamos de nuevo. ¿En qué te ayudo con la configuración de un RMD?');
         continue;
       }
+      await anotarUso();
       const r = await atender({ canal: 'whatsapp', contacto: `wa:${numero}`, nombre: nombres[numero] }, texto);
       await enviarWhatsApp(numero, r.texto);
     } catch (e) {

@@ -30,14 +30,17 @@ export function repoEjecutor() {
 }
 
 /** Despierta al ejecutor (workflow «Atender solicitudes del chatbot» de RMD-MEJORAS). */
-export async function despertarEjecutor() {
+export const despertarEjecutor = () => avisarGithub('solicitud-chatbot');
+
+/** Avisa a los workflows de RMD-MEJORAS que atienden ese evento. false si falta el token o GitHub no lo aceptó. */
+export async function avisarGithub(evento) {
   const token = process.env.GITHUB_DISPATCH_TOKEN;
   if (!token) return false;
   const repo = repoEjecutor();
   const r = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ event_type: 'solicitud-chatbot' }),
+    body: JSON.stringify({ event_type: evento }),
   });
   if (!r.ok) console.error('GitHub dispatch', r.status, (await r.text()).slice(0, 300));
   return r.ok;

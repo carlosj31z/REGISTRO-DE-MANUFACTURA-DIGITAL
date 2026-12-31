@@ -40,10 +40,15 @@
   }
 
   /** Pie de la barra lateral: «Datos de SAP al 31/12/2026 01:20.» en corto, con el texto completo al pasar el mouse. */
-  const pieLateral = (t) => {
-    const pie = $('lateral-frescura'); if (!pie) return;
-    pie.textContent = t.replace(/^Datos de /, '').replace(/\/\d{4}\b/, '').replace(/\.$/, ''); pie.title = t;
-  };
+  let vivo = { enVivo: false, leyendo: false };
+  const pieLateral = (t) => ponerFrescura($('lateral-frescura'), t, 'En vivo');
+  /** En vivo: punto verde. Con el lector arrancando: la hora de los datos y «actualizando». */
+  function ponerFrescura(n, t, rotulo = 'En vivo desde SAP') {
+    if (!n || !t) return;
+    const corto = vivo.enVivo ? `${rotulo}, ${(t.match(/\d{2}:\d{2}/) || [''])[0]}` : `${t.replace(/^(?:Datos de |En vivo desde )/, '').replace(/\/\d{4}\b/, '').replace(/:? tienen más.*$/, '').replace(/^SAP, al/, 'SAP al').replace(/\.$/, '')}${vivo.leyendo ? ', actualizando…' : ''}`;
+    n.classList.toggle('en-vivo', vivo.enVivo); n.title = t;
+    if (n.textContent !== corto) n.textContent = corto;
+  }
   /** El texto de lo que se le pide al asistente desde una ficha o el explorador. */
   function frase(que, r) {
     const et = r.etapa ? `, ${oracion(r.etapa).toLowerCase()}` : '';
@@ -329,8 +334,24 @@
       pintarChips(); cargar();
     }
     let marcado = '';
+    /** Cambió algo en SAP: se vuelve a pedir lo que está a la vista y, si es distinto, se cambia en su sitio sin mover la lista. */
+    async function refrescar() {
+      if (!puestos || trayendo || elegidos) return;
+      const t = turno, n = Math.ceil(puestos / 40);
+      const rs = await Promise.all(Array.from({ length: n }, (_, i) => consulta({ accion: 'explorar', ...filtros(), offset: i * 40, limite: 40 })));
+      if (t !== turno || trayendo || elegidos || rs.some((r) => r.sinDatos) || !rs[0].total) return;
+      const y = cuerpo.scrollTop, foco = cuerpo.contains(document.activeElement) && document.activeElement.dataset.linaje, notas = [...cuerpo.querySelectorAll('.nota-lista')];
+      puestos = 0; grupo = null; cuerpo.replaceChildren(...notas, centinela);
+      for (const r of rs) { agregar(r); puestos += r.grupos.reduce((s, g) => s + g.items.length, 0); }
+      faltan = rs.at(-1).mas;
+      cuerpo.scrollTop = y;
+      if (foco) { const x = [...cuerpo.querySelectorAll('.fila')].find((q) => q.dataset.linaje === foco); if (x) x.focus({ preventScroll: true }); }
+      total.textContent = plural(rs[0].total, f.situacion === 'ordenes' ? 'orden' : 'RMD', f.situacion === 'ordenes' ? 'órdenes' : 'RMD');
+      pintarChips(rs[0].situaciones);
+      etapa.poner(conCuenta(rs[0].etapas, oracion) || (f.situacion === 'ordenes' ? Object.entries(ETAPA) : null)); planta.poner(conCuenta(rs[0].plantas, (p) => p));
+    }
     return {
-      nodo, aplicar, cargado: () => puestos > 0 || trayendo,
+      nodo, aplicar, refrescar, cargado: () => puestos > 0 || trayendo,
       elegir, eligiendo: () => Boolean(elegidos),
       enfocar: () => { campo.focus({ preventScroll: true }); campo.select(); },
       reponer: () => { cuerpo.scrollTop = altura; },
@@ -490,11 +511,25 @@
       if (yaAnimado) { sale.nodo.remove(); queda.nodo.style.transform = queda.nodo.style.opacity = ''; } else deslizar(sale, queda, false, () => sale.nodo.remove());
       if (!deHistoria && !esPc()) bajarA(niveles.length - 1);
     }
+    /** Cambió algo en SAP: la ficha abierta se vuelve a pedir y solo se pinta si su contenido es otro. */
+    async function refrescar() {
+      for (const p of hojasFicha) {
+        if (!p.completa || !p.r.linaje) continue;
+        const r = await consulta({ accion: 'ficha', linaje: p.r.linaje }).catch(() => null);
+        if (!r || r.sinDatos) continue;
+        const sin = (x) => JSON.stringify({ ...x, frescura: '' });
+        if (sin(r) === sin(p.r)) { p.r = r; continue; }
+        const y = p.nodo.scrollTop;
+        p.r = r; p.tarde = false; pintar(p); p.nodo.scrollTop = y;
+        if (p === hojasFicha.at(-1)) barra(p);
+        avisoCorto('Este RMD cambió en SAP', 'sincronizar');
+      }
+    }
     function mostrar(it) {
       const p = crear(it);
       hojasFicha.length = 0; hojasFicha.push(p); paginas.replaceChildren(p.nodo); barra(p);
     }
-    return { nodo, mostrar, volver, profunda: () => hojasFicha.length > 1, linaje: () => (hojasFicha[0] ? hojasFicha[0].r.linaje : '') };
+    return { nodo, mostrar, volver, refrescar, profunda: () => hojasFicha.length > 1, linaje: () => (hojasFicha[0] ? hojasFicha[0].r.linaje : '') };
   }
 
   // ---------------------------------------------------------------- solicitudes y su seguimiento
@@ -651,6 +686,7 @@
       const f = crearFicha(() => cerrarHoja(capa));
       f.mostrar(it);
       const capa = abrirHoja(f.nodo, { etiqueta: 'Ficha del RMD' });
+      capa.ficha = f;
       return;
     }
     if (panel) { if (panel.ficha.linaje() !== it.linaje || panel.ficha.profunda()) panel.ficha.mostrar(it); }
@@ -662,6 +698,7 @@
     }
     explorador.marcar(it.linaje);
   }
+  const fichasALaVista = () => [panel, ...pila].map((x) => x && x.ficha).filter(Boolean);
   function cerrarPanel() {
     if (!panel) return;
     const { nodo } = panel;
@@ -871,6 +908,7 @@
   // ---------------------------------------------------------------- inicio
 
   let panorama = leerJson('chatbotPanorama', null);
+  let traerPanorama = () => {};
   const filaCurso = el('div'), temaInicio = el('span', 'solo-celular', selectorTema());
   function pintarInicio() {
     const h = Number(new Date().toLocaleString('en-US', { timeZone: 'America/Lima', hour: 'numeric', hour12: false })) % 24;
@@ -880,7 +918,8 @@
       const n = panorama && panorama[s.campo || s.k];
       return boton({ class: 'cifra', onclick: () => abrirExplorador({ situacion: s.k }) }, tesela(s.icono, s.color), el('b', '', Number.isInteger(n) ? n.toLocaleString('es-PE') : '\u00a0'), el('span', '', s.nombre));
     }));
-    const pie = el('span', '', panorama && panorama.frescura ? panorama.frescura.replace(/\.$/, '') : '');
+    const pie = el('span', { class: 'frescura-inicio' });
+    ponerFrescura(pie, panorama && panorama.frescura);
     pintarCifras();
     inicio.replaceChildren(...[
       el('h1', '', saludo), el('p', 'inicio-sub', '¿Qué RMD necesita ver o qué le preparo?'),
@@ -892,12 +931,13 @@
       el('div', 'inicio-pie', pie, temaInicio),
     ].filter(Boolean));
     pintarCuenta();
-    consulta({ accion: 'resumen' }).then((d) => {
+    traerPanorama = () => consulta({ accion: 'resumen' }).then((d) => {
       panorama = d; guardarJson('chatbotPanorama', d);
       if (d.sinDatos) { cifras.hidden = true; return; }
-      explorador.ordenes(d.ordenes); cifras.hidden = false; pie.textContent = d.frescura.replace(/\.$/, ''); pintarCifras();
+      explorador.ordenes(d.ordenes); cifras.hidden = false; ponerFrescura(pie, d.frescura); pintarCifras();
       pieLateral(d.frescura);
     }).catch(() => {});
+    traerPanorama();
   }
 
   // ---------------------------------------------------------------- redactor
@@ -1007,6 +1047,28 @@
     pintarFilaCurso();
   }, 1000);
 
+  // ---------------------------------------------------------------- en vivo: con la página a la vista, lo que cambia en SAP
+
+  const VIVO_MS = 8000;
+  let cambioVisto = null, relojVivo = 0, preguntando = false;
+  async function latirVivo() {
+    clearTimeout(relojVivo);
+    if (document.hidden || preguntando) return;
+    preguntando = true;
+    try {
+      const d = await api({ accion: 'vivo' }, 15000);
+      if (!d.sinDatos) {
+        vivo = d;
+        const cambio = cambioVisto !== null && d.cambio !== cambioVisto;
+        cambioVisto = d.cambio;
+        if (cambio) { memoria.clear(); await Promise.all([traerPanorama(), explorador.refrescar(), ...fichasALaVista().map((f) => f.refrescar())]); }
+        pieLateral(d.frescura); ponerFrescura(document.querySelector('.frescura-inicio'), d.frescura);
+      }
+    } catch {}
+    preguntando = false;
+    relojVivo = setTimeout(latirVivo, VIVO_MS);
+  }
+
   const insignia = el('span', { class: 'punto', hidden: true }), cuentaLateral = el('span', { class: 'cuenta', hidden: true });
   function pintarCuenta() {
     const n = abiertas().length;
@@ -1061,7 +1123,7 @@
     // Escribir sin haber elegido dónde: va al mensaje.
     else if (!escribe && !hayMenu() && /^[\p{L}\d]$/u.test(ev.key) && !ev.ctrlKey && !ev.metaKey && !ev.altKey) texto.focus();
   });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { sinVer = 0; document.title = 'Asistente RMD'; if (abiertas().length) programar(0); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { sinVer = 0; document.title = 'Asistente RMD'; if (abiertas().length) programar(0); latirVivo(); } });
   addEventListener('online', () => avisoEstado());
   addEventListener('offline', () => avisoEstado('Sin conexión', 'sin-red'));
 
@@ -1081,5 +1143,6 @@
   animar = true;
   acomodar();
   porEnlace();
+  latirVivo();
   if (segs.size || leer('chatbotWaPendientes')) programar(0);
 })();

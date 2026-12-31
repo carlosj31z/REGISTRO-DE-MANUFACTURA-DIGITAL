@@ -1,11 +1,12 @@
 // Datos de SAP que ya tiene Status RMD (tabla rmd_dashboard_kv de Supabase), para responder al instante sin esperar al
 // ejecutor: versiones y estado de cada RMD (con sus Observaciones), órdenes de producción con su lote y el flujo de
-// aprobación de Producción. Llegan con «Enviar a Status RMD» desde el portal. Solo lectura. Si no hay datos o no responde,
+// aprobación de Producción. Llegan con «Enviar a Status RMD» desde el portal, y encima van los cambios que se leen de SAP mientras
+// alguien usa el asistente (vivo.js). Solo lectura. Si no hay datos o no responde,
 // el asistente sigue como antes (consulta en SAP con el ejecutor).
 // Solo se muestran los RMD con una versión Autorizada, Ingresada o Suspendida: las solicitudes (aprobadas, rechazadas o
 // por aprobar), los Cancelados y los Inactivos no salen en las listas.
-import zlib from 'node:zlib';
 import { sb } from './supabase.js';
+import { FILA, PULSO, EN_VIVO_MS, descomprimir, ponerEncima, vigente } from './vivo.js';
 import { plano, palabras, raiz, distancia } from './texto.js';
 import { motivoSuspension, ccDeObservacion } from './observaciones.js';
 
@@ -15,7 +16,8 @@ const CLAVES = {
   ops: 'val_op_sap',
   flujo: 'val_flujo_produccion',
 };
-const REVISAR_CADA_MS = 60 * 1000;
+const REVISAR_CADA_MS = 5 * 1000;
+const ESPERA_REVISION_MS = 1500; // con datos en memoria: cuánto se espera lo nuevo antes de responder con lo que hay
 const ESPERA_MAX_MS = 4000; // primera carga lenta: se responde sin datos y la carga sigue para el próximo mensaje
 const PLANTAS = { P1: 'ATE', P2: 'LIMA', ATE: 'ATE', LIMA: 'LIMA' };
 export const ETAPAS = ['FABRICACION', 'ENVASE', 'RECUBRIMIENTO', 'INSPECCION', 'ACONDICIONADO'];
@@ -60,13 +62,6 @@ export function etapaNormal(t) {
   return ETAPAS.find((x) => e === x || e.startsWith(x.slice(0, 5))) || e;
 }
 
-function descomprimir(v) {
-  if (v && typeof v === 'object' && typeof v.__gz === 'string') {
-    return JSON.parse(zlib.gunzipSync(Buffer.from(v.__gz, 'base64')).toString('utf8'));
-  }
-  return v;
-}
-
 const vacia = () => ({ revisado: 0, fechas: {}, valores: {}, indice: null, promesa: null, esperaHasta: 0 });
 let cache = vacia();
 
@@ -77,44 +72,59 @@ export function olvidarDatos() {
 
 async function refrescar(c) {
   const nombres = Object.values(CLAVES);
-  const filas = await sb(`rmd_dashboard_kv?select=key,updated_at&key=in.(${nombres.join(',')})`);
+  const [filas, propias] = await Promise.all([
+    sb(`rmd_dashboard_kv?select=key,updated_at&key=in.(${nombres.join(',')})`),
+    sb(`chatbot_conversaciones?select=contacto,actualizado&contacto=in.(${FILA},${PULSO})`).catch(() => []),
+  ]);
   const fechas = Object.fromEntries((filas || []).map((f) => [f.key, f.updated_at || '']));
-  const cambiaron = nombres.filter((k) => fechas[k] && (fechas[k] !== c.fechas[k] || !(k in c.valores)));
+  for (const f of propias || []) fechas[f.contacto] = f.actualizado || '';
+  const cambiaron = [...nombres, FILA].filter((k) => fechas[k] && (fechas[k] !== c.fechas[k] || !(k in c.valores)));
   if (cambiaron.length) {
     const leidas = await Promise.all(cambiaron.map(async (k) => {
+      if (k === FILA) {
+        const [f] = await sb(`chatbot_conversaciones?select=mensajes&contacto=eq.${FILA}`);
+        return [k, f && f.mensajes ? { generado: f.mensajes.generado, ...descomprimir(f.mensajes) } : null];
+      }
       const [f] = await sb(`rmd_dashboard_kv?select=value,updated_at&key=eq.${k}`);
       return [k, f ? descomprimir(f.value) : null];
     }));
     for (const [k, v] of leidas) c.valores[k] = v;
-    c.indice = construirIndice(c.valores, fechas);
-  } else if (!c.indice) {
-    c.indice = construirIndice(c.valores, fechas);
   }
+  if (cambiaron.length || !c.indice) c.indice = construirIndice(c.valores, fechas);
   c.fechas = fechas;
+  ponerHora(c.indice, fechas[PULSO]);
   c.revisado = Date.now();
   return c.indice;
 }
 
+/** Cuándo se leyó SAP por última vez: la última lectura en vivo o, si no la hay, la última sincronización completa. */
+function ponerHora(ix, pulso) {
+  const p = ix.conVivo ? fechaDe(pulso) : null;
+  ix.pulso = p ? p.getTime() : 0;
+  if (p && (!ix.generado || p > ix.generado)) ix.generado = p;
+}
+export const enVivo = (ix) => Boolean(ix && ix.pulso && Date.now() - ix.pulso < EN_VIVO_MS);
+
 /**
- * Índice de los datos (o null si no hay datos de SAP en Status RMD). Se revisa como mucho una vez por minuto si algo
- * cambió (una consulta liviana con las fechas) y solo se baja lo que cambió. Con datos en memoria no se espera esa
- * revisión; sin datos se espera como mucho ESPERA_MAX_MS por carga.
+ * Índice de los datos (o null si no hay datos de SAP en Status RMD). Se revisa cada pocos segundos si algo cambió (dos consultas
+ * livianas con las fechas) y solo se baja lo que cambió. Con datos en memoria esa revisión se espera un momento; sin datos,
+ * como mucho ESPERA_MAX_MS por carga.
  */
 export async function datosSap() {
   const util = (i) => (i && !i.vacio ? i : null);
   if (cache.indice && Date.now() - cache.revisado < REVISAR_CADA_MS) return util(cache.indice);
   if (!cache.promesa) {
     const c = cache;
-    c.esperaHasta = Date.now() + ESPERA_MAX_MS;
+    c.esperaHasta = Date.now() + (c.indice ? ESPERA_REVISION_MS : ESPERA_MAX_MS);
     c.promesa = refrescar(c).catch((e) => {
       console.error('datos de Status RMD', e.message);
       c.revisado = Date.now() - REVISAR_CADA_MS + 15000; // reintenta en 15 s
       return c.indice;
     }).finally(() => { c.promesa = null; });
   }
-  if (cache.indice) return util(cache.indice);
+  const previo = cache.indice;
   let reloj;
-  const plazo = new Promise((r) => { reloj = setTimeout(() => r(null), Math.max(0, cache.esperaHasta - Date.now())); });
+  const plazo = new Promise((r) => { reloj = setTimeout(() => r(previo), Math.max(0, cache.esperaHasta - Date.now())); });
   const indice = await Promise.race([cache.promesa, plazo]);
   clearTimeout(reloj);
   return util(indice);
@@ -130,7 +140,10 @@ function fechaDe(x) {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-export function construirIndice(valores, fechas = {}) {
+export function construirIndice(crudos, fechas = {}) {
+  const vivo = crudos[FILA], conVivo = vigente(crudos[CLAVES.preciso], vivo);
+  const junto = ponerEncima({ preciso: crudos[CLAVES.preciso], detalle: crudos[CLAVES.detalle], flujo: crudos[CLAVES.flujo] }, vivo);
+  const valores = { ...crudos, [CLAVES.preciso]: junto.preciso, [CLAVES.detalle]: junto.detalle, [CLAVES.flujo]: junto.flujo };
   const preciso = valores[CLAVES.preciso];
   const filasP = preciso && Array.isArray(preciso.filas) ? preciso.filas : [];
   const versiones = [];
@@ -204,7 +217,7 @@ export function construirIndice(valores, fechas = {}) {
   }
   const generado = (preciso && preciso.generado) || fechas[CLAVES.preciso] || fechas[CLAVES.detalle] || '';
   const ix = {
-    vacio: versiones.length === 0, versiones, porLinaje, porCodigo, porMaterial, detalle, porOrden, porLote, opsPorMaterial, opsPorRmd, flujo,
+    vacio: versiones.length === 0, conVivo, pulso: 0, cambio: [fechas[CLAVES.preciso], fechas[CLAVES.ops], conVivo && vivo.generado].filter(Boolean).join('~'), versiones, porLinaje, porCodigo, porMaterial, detalle, porOrden, porLote, opsPorMaterial, opsPorRmd, flujo,
     buscador: [], generado: fechaDe(generado), opsDesde: fechaDe(opsV && opsV.desde), opsHasta: fechaDe(opsV && opsV.hasta), opsGenerado: fechaDe(opsV && opsV.generado),
     _res: new Map(), _porCc: null,
   };
@@ -576,7 +589,7 @@ export function panorama(ix) {
     const o = proximasOrdenes(ix, { limite: 1 });
     ix._panorama = { total: visibles(ix).length, ...contar(visibles(ix)), ordenes: o.total, ordenesSinVigente: o.sinVigente };
   }
-  return { ...ix._panorama, frescura: textoFrescura(ix), generado: ix.generado ? ix.generado.toISOString() : null };
+  return { ...ix._panorama, frescura: textoFrescura(ix), generado: ix.generado ? ix.generado.toISOString() : null, enVivo: enVivo(ix) };
 }
 
 // ---------------------------------------------------------------- explorador del chat web
@@ -993,6 +1006,7 @@ export function filaLista(r, { situacion = '' } = {}) {
 
 export function textoFrescura(ix) {
   if (!ix || !ix.generado) return '';
+  if (enVivo(ix)) return `En vivo desde SAP, al ${fmtFechaHora(ix.generado)}.`;
   const horas = (Date.now() - ix.generado.getTime()) / 3600000;
   const base = `Datos de SAP al ${fmtFechaHora(ix.generado)}`;
   return horas > 72 ? `${base}: tienen más de tres días, conviene consultarlo en SAP.` : `${base}.`;

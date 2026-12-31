@@ -26,7 +26,7 @@ escribe como lo escribiría una persona en planta, con menús como respaldo:
 
 `datos.js` lee de Supabase (tabla `rmd_dashboard_kv`, la que llena «Enviar a Status RMD» del portal) `val_rmd_preciso`,
 `val_rmd_autorizados_detalle`, `val_op_sap` y `val_flujo_produccion` (descomprime `{__gz}`), los guarda en memoria y solo
-vuelve a bajar lo que cambió (lo revisa como mucho cada 60 s). Con eso:
+vuelve a bajar lo que cambió (lo revisa como mucho cada 5 s). Con eso:
 
 - **Estado al instante** (sin esperar al ejecutor): versión vigente con su fecha, última versión y en qué va su flujo de
   aprobación (jefe, gerente, fecha de envío, devuelta con su motivo). En el chat web sale como tarjetas con una etiqueta
@@ -36,7 +36,14 @@ vuelve a bajar lo que cambió (lo revisa como mucho cada 60 s). Con eso:
   busca por el nombre del producto («jarabe prueba linea 2»); quita los reacondicionados (REA…) si el producto tiene su propio
   master y los códigos repetidos en SAP en otro master cancelado. Un número suelto se clasifica solo (lote, material o RMD).
 - La solicitud lleva el **código del RMD** que ubicó; el ejecutor usa ese código (sin lote: la vigente).
-- Si los datos tienen más de tres días, lo avisa. Sin datos, todo funciona como antes (el ejecutor ubica el RMD en SAP).
+- **Masters en vivo** (`vivo.js`): mientras alguien usa el asistente, el workflow «Masters en vivo» de RMD-MEJORAS lee SAP (solo
+  lectura) cada pocos segundos y publica las versiones que difieren de lo que guardó Status RMD en `chatbot_conversaciones`
+  (`sistema-masters`; la hora de la última lectura, en `sistema-masters-pulso`; el uso, en `sistema-masters-uso`). `datos.js` las
+  pone encima de la base; una sincronización completa más nueva manda sobre ellas. La pantalla pregunta cada 8 s con la acción
+  `vivo` y refresca cifras, explorador y ficha abierta solo si algo cambió. «En vivo desde SAP, hh:mm» = leído hace menos de
+  90 s; si no, sale la fecha de la copia. Al abrir el asistente se despierta al lector (`repository_dispatch` `masters-en-vivo`,
+  necesita `GITHUB_DISPATCH_TOKEN`) y tarda cerca de un minuto en empezar. Los lotes y órdenes siguen saliendo de la copia.
+- Si los datos tienen más de tres días y no están en vivo, lo avisa. Sin datos, todo funciona como antes (el ejecutor ubica el RMD en SAP).
 
 - **Solo Autorizados, Ingresados y Suspendidos**: las solicitudes (aprobadas o rechazadas), los cancelados y los inactivos no se
   muestran en ninguna parte.
@@ -141,4 +148,5 @@ aviso sigue atento 5 min con la sesión abierta: lo que se pida en ese rato sale
   (seguimiento, cancelar, diagnóstico). `node herramientas/chatbot/probar.mjs`: el motor opcional con Claude, guionado.
 - `node herramientas/chatbot/servidor_local.mjs --simulado --demo --bandeja --ejecutor` y abrir `http://localhost:3000/asistente`
   o la bandeja `http://localhost:3000/chatbot/index.html#analista=analista`. `--demo` carga un maestro inventado (`--datos`, el
-  pequeño de las pruebas), `--bandeja` deja solicitudes en todos los estados y `--ejecutor` imita al de GitHub.
+  pequeño de las pruebas), `--bandeja` deja solicitudes en todos los estados `--ejecutor` imita al de GitHub y
+  `--vivo` al lector de SAP (autoriza un Ingresado cada 12 s para ver la pantalla cambiar sola).
