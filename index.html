@@ -2257,8 +2257,8 @@
         <!-- Programa acumulado: lo que llegó a Producción y lo que se autorizó (lo pinta StatusRmd) -->
         <div id="prodAcumulado" class="card sts-card section-spacing" style="display:none"></div>
 
-        <!-- KPIs Producción -->
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 section-spacing">
+        <!-- KPIs Producción (datos del Programa cargado: nivel secundario, fila compacta) -->
+        <div class="kpi-programa grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 section-spacing">
             <div class="card p-4 opacity-0 text-center">
                 <p class="text-xs text-slate-400 uppercase font-bold tracking-wider">Productos Únicos</p>
                 <p id="kpi-productos" class="text-2xl font-bold mt-1.5" style="color: var(--app-text);">0</p>
@@ -4931,6 +4931,7 @@ let gooeyActiveIndex = 0; // arranca en "produccion" (pestaña activa por defect
                     if (chartPie3D) chartPie3D.resize();
                     if (chartTrendProd) chartTrendProd.resize();
                 } else if (tab === 'forecast') {
+                    forecastAlEntrar();
                     if (chartForecastMonthly) chartForecastMonthly.resize();
                 } else if (tab === 'acuerdos') {
                     Acuerdos.alEntrar();
@@ -4951,51 +4952,32 @@ let gooeyActiveIndex = 0; // arranca en "produccion" (pestaña activa por defect
                 return;
             }
 
+            // Cambio de pestaña corto (~0,3 s): fundido sin desenfoque. El blur(6px) de antes se recalculaba sobre toda la
+            // pestaña (tablas de cientos de filas) en cada cuadro y era lo que hacía sentir lento el cambio.
             document.body.classList.add('is-tab-switching');
-            const dist = 26 * direction;
-
-            tabSwitchTimeline = gsap.timeline({
-                defaults: { ease: 'power3.inOut' },
-                onComplete: () => document.body.classList.remove('is-tab-switching')
-            });
-
-            tabSwitchTimeline.to(outgoing, {
-                x: -dist, opacity: 0, filter: 'blur(6px)', duration: 0.28, ease: 'power2.in'
-            });
-
+            tabSwitchTimeline = gsap.timeline({ onComplete: () => document.body.classList.remove('is-tab-switching') });
+            tabSwitchTimeline.to(outgoing, { opacity: 0, duration: 0.1, ease: 'power1.in' });
             tabSwitchTimeline.call(() => {
-                gsap.to(glowOrb, { duration: 0.5, ease: 'sine.inOut', onStart: () => { glowOrb.style.background = targetGlow; } });
+                glowOrb.style.background = targetGlow;
                 outgoing.classList.remove('active');
+                gsap.set(outgoing, { clearProps: 'opacity' });
                 incoming.classList.add('active');
-                gsap.set(incoming, { x: dist, opacity: 0, filter: 'blur(6px)' });
+                gsap.set(incoming, { opacity: 0, y: 6 * direction });
                 resizeCharts();
-                // Las tarjetas se dejan invisibles ANTES de que el contenedor
-                // vuelva a mostrarse, para que su propia animación de entrada
-                // (animateCurrentTabCards) arranque junto con el fade del
-                // contenedor y no después. Antes se esperaba a que el
-                // contenedor terminara de aparecer (opacity 1) para recién
-                // ahí poner las tarjetas en opacity 0 y animarlas de nuevo:
-                // eso producía el "doble parpadeo" (todo aparece, luego cada
-                // tarjeta desaparece y vuelve a aparecer).
-                const cards = incoming.querySelectorAll('.card, #areaFiltersContainer, .info-badge, .summary-card');
-                gsap.set(cards, { y: 14, opacity: 0 });
+                animateCurrentTabCards();
             });
-
-            tabSwitchTimeline.to(incoming, {
-                x: 0, opacity: 1, filter: 'blur(0px)', duration: 0.42, ease: 'power3.out',
-                clearProps: 'transform,filter,opacity'
-            }, '+=0.01');
-
-            tabSwitchTimeline.call(animateCurrentTabCards, [], '<');
+            tabSwitchTimeline.to(incoming, { opacity: 1, y: 0, duration: 0.2, ease: 'power2.out', clearProps: 'transform,opacity' });
         }
 
         let tabFadeTimeline = null;
         function animateCurrentTabCards() {
             const activeTab = document.getElementById(`tab-${currentTab}`);
             const cards = activeTab.querySelectorAll('.card, #areaFiltersContainer, .info-badge, .summary-card');
-            if (tabFadeTimeline) tabFadeTimeline.kill();
-            gsap.set(cards, { y: 14, opacity: 0 });
-            tabFadeTimeline = gsap.to(cards, { y: 0, opacity: 1, duration: 0.4, ease: "power2.out", stagger: 0.03, overwrite: true, clearProps: "transform" });
+            const nuevas = [...cards].filter((c) => !c.__rmdVista);
+            if (!nuevas.length) return;
+            nuevas.forEach((c) => { c.__rmdVista = true; });
+            gsap.set(nuevas, { y: 8, opacity: 0 });
+            tabFadeTimeline = gsap.to(nuevas, { y: 0, opacity: 1, duration: 0.28, ease: "power2.out", stagger: { amount: 0.12 }, overwrite: true, clearProps: "transform" });
         }
 
         function clearCurrentTabData() {
@@ -5010,7 +4992,8 @@ let gooeyActiveIndex = 0; // arranca en "produccion" (pestaña activa por defect
             if (!el) return;
             const startValue = parseInt(el.textContent.replace(/,/g, '')) || 0;
             const counter = { val: startValue };
-            gsap.to(counter, { val: endValue, duration, ease: "power2.out", onUpdate: () => { el.textContent = Math.floor(counter.val).toLocaleString('en-US'); } });
+            if (startValue === endValue) { el.textContent = Math.floor(endValue).toLocaleString('en-US'); return; }
+            gsap.to(counter, { val: endValue, duration: Math.min(duration, 0.6), ease: "power2.out", onUpdate: () => { el.textContent = Math.floor(counter.val).toLocaleString('en-US'); } });
         }
 
         function formatToIso(dateStr) {
@@ -6555,7 +6538,20 @@ function buildDateColumnMapPlanta1(headerRow, weekLabelRow, hiddenCols) {
         let upcomingForecastSearchTerm = '';
         let upcomingForecastMonthFrom = null;
 
+        // Forecast pinta ~2 000 filas y ~2 600 tarjetas (unos 75 000 nodos). Mientras su pestaña no esté a la vista se
+        // posterga ese dibujo y se hace al entrar (forecastAlEntrar): la carga inicial y el resto de pestañas no lo pagan.
+        const forecastPendiente = {};
+        function diferirForecast(k, args) {
+            if (typeof currentTab === 'undefined' || currentTab === 'forecast') return false;
+            forecastPendiente[k] = args; return true;
+        }
+        function forecastAlEntrar() {
+            const p = { ...forecastPendiente }; Object.keys(forecastPendiente).forEach((k) => delete forecastPendiente[k]);
+            if (p.tabla) renderTablaPendientesForecast(...p.tabla);
+            if (p.proximos) renderUpcomingForecast();
+        }
         function renderUpcomingForecast() {
+            if (diferirForecast('proximos', [])) return;
             const l = document.getElementById('upcomingListForecast'); if (!l) return;
             l.innerHTML = '';
             const badge = document.getElementById('upcomingForecastCountBadge');
@@ -11192,6 +11188,7 @@ function updateForecastActiveFiltersBadge() {
 
         function renderTablaPendientesForecast(filas) {
             window.__ultimasFilasValidacionForecast = filas;
+            if (diferirForecast('tabla', [filas])) return;
             actualizarContadoresPendientes(filas, ['pillCountForecastTodos', 'pillCountForecastPendientes', 'pillCountForecastAutorizados']);
             const visibles = filasVisiblesEtapa(filas, validacionForecastFiltroEstado, validacionForecastBusqueda, filtrosEtapaForecast, 'forecast');
             llenarOpcionesFiltro('filtroPlantaForecast', filas.filter(f => f.estado !== 'opsap').flatMap(f => plantasDeFilaAut(f, 'forecast')), 'Planta');
@@ -11817,6 +11814,7 @@ if (activeLi && container && pillEl) {
         if (chartPie3D) chartPie3D.resize();
         if (chartTrendProd) chartTrendProd.resize();
     } else if (tab === 'forecast') {
+        forecastAlEntrar();
         if (chartForecastMonthly) chartForecastMonthly.resize();
     } else if (tab === 'acuerdos') {
         Acuerdos.alEntrar();
@@ -12025,8 +12023,8 @@ async function maybeAutoStartTour() {
             document.getElementById('prodDropLabel').innerHTML = `Programa de<br>Producción (${currentPlanta === 'planta1' ? 'Planta ATE' : 'Planta LIMA'})`;
             if (currentPlanta !== 'consolidado') actualizarUltimaCargaProdUI();
 
-            gsap.fromTo('.gsap-header', { y: -20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.8, ease: "power3.out" });
-            gsap.fromTo('#tab-nav-row', { y: 15, opacity: 0 }, { y: 0, opacity: 1, duration: 0.6, delay: 0.2, ease: "power2.out" });
+            gsap.fromTo('.gsap-header', { y: -8, opacity: 0 }, { y: 0, opacity: 1, duration: 0.35, ease: "power2.out" });
+            gsap.fromTo('#tab-nav-row', { y: 6, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, delay: 0.05, ease: "power2.out" });
             animateCurrentTabCards();
 
             // Antes este handler se ejecutaba en CADA evento 'resize' (docenas
@@ -12346,34 +12344,99 @@ async function maybeAutoStartTour() {
                 const gr = x.createRadialGradient(-1.4, 7, 0.5, 0, 9.5, 7.5); gr.addColorStop(0, encendido ? '#ffffff' : '#9aa3ad'); gr.addColorStop(0.35, encendido ? f.col : '#4a525c'); gr.addColorStop(1, encendido ? f.col : '#262b31');
                 x.fillStyle = gr; x.beginPath(); x.ellipse(0, 10, 4.3, 6.6, 0, 0, 7); x.fill(); x.fillStyle = 'rgba(255,255,255,0.55)'; x.beginPath(); x.ellipse(-1.5, 8, 1, 2, 0.3, 0, 7); x.fill(); x.restore(); }); }, fin);
           },
+          // Año Nuevo: se atenúa la pantalla, el año cambia como un contador (2026 → 2027) entre fuegos artificiales de varios tipos y cae purpurina dorada.
           fuegos(k, fin) {
-            const x = lienzo(k), { W, H } = k, chispas = [], colores = [['#ffd36b', '#fff4cf'], ['#ff6b81', '#ffd1d9'], ['#7fd1ff', '#e3f6ff'], ['#c9a2ff', '#f0e6ff'], ['#7bf0b0', '#e3fff0']];
-            const n = k.compacto ? 3 : 6, T_SUBIDA = 0.7, tipos = ['peonia', 'sauce', 'anillo', 'peonia', 'crepitante', 'sauce'];
-            const plan = Array.from({ length: n }, (_, i) => ({ t: 0.1 + i * (k.compacto ? 0.55 : 0.42), x: W * (0.12 + (0.76 * ((i * 0.618) % 1))), y0: H * 0.7, y1: H * azar(0.1, k.compacto ? 0.32 : 0.26), col: colores[i % colores.length], tipo: tipos[i % tipos.length] }));
-            const estallar = (p) => { const m = k.compacto ? 70 : 120;
-              for (let i = 0; i < m; i++) { const ang = (Math.PI * 2 * i) / m + azar(-0.04, 0.04); let v = azar(130, 330) * (k.compacto ? 0.65 : 1), vida = azar(1, 1.6), roce = 0.35, col = i % 4 ? p.col[0] : p.col[1];
-                if (p.tipo === 'anillo') v = 230 * (k.compacto ? 0.65 : 1); if (p.tipo === 'sauce') { vida = azar(1.8, 2.6); roce = 0.2; col = '#ffcf7a'; }
-                chispas.push({ x: p.x, y: p.y1, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v, vida, t: 0, col, r: azar(1, 2.2), roce, crep: p.tipo === 'crepitante' }); } };
-            // año escrito con chispas (solo en pantalla completa)
-            let letras = null; const anio = k.f.dia ? k.f.dia.getUTCFullYear() : new Date().getFullYear();
-            if (!k.compacto && W > 640) { const fs = Math.min(86, W * 0.07), off = document.createElement('canvas'); off.width = Math.ceil(W); off.height = Math.ceil(fs * 1.6);
-              const o = off.getContext('2d'); o.font = `800 ${fs}px Inter, "72", Arial, sans-serif`; o.textAlign = 'center'; o.textBaseline = 'middle'; o.fillText(`¡Feliz ${anio}!`, W / 2, off.height / 2);
-              const im = o.getImageData(0, 0, off.width, off.height).data, paso = Math.max(4, Math.round(fs / 15)), y0 = H * 0.2 - off.height / 2; letras = [];
-              for (let yy = 0; yy < off.height; yy += paso) for (let xx = 0; xx < off.width; xx += paso) if (im[(yy * off.width + xx) * 4 + 3] > 140) letras.push({ tx: xx, ty: yy + y0, sx: W / 2 + azar(-60, 60), sy: H * 0.7, d: azar(0, 0.25), c: Math.random() < 0.7 ? '#ffe08a' : '#ffffff' }); }
-            return animar(letras ? 5.6 : 4.4, (e, a, dt) => {
-              x.globalCompositeOperation = 'destination-out'; x.fillStyle = `rgba(0,0,0,${Math.min(1, 9 * dt)})`; x.fillRect(0, 0, W, H); x.globalCompositeOperation = 'lighter';
-              plan.forEach((p) => { const u = (e - p.t) / T_SUBIDA; if (u < 0 || p.listo) return; if (u >= 1) { p.listo = true; estallar(p); return; }
-                const y = p.y0 + (p.y1 - p.y0) * suave(u), yc = p.y0 + (p.y1 - p.y0) * suave(Math.max(0, u - 0.12)), gr = x.createLinearGradient(p.x, yc, p.x, y);
-                gr.addColorStop(0, 'rgba(255,220,150,0)'); gr.addColorStop(1, p.col[1]); x.globalAlpha = a; x.strokeStyle = gr; x.lineWidth = 2.4; x.lineCap = 'round'; x.shadowColor = p.col[0]; x.shadowBlur = 12;
-                x.beginPath(); x.moveTo(p.x, yc); x.lineTo(p.x + Math.sin(e * 40) * 0.6, y); x.stroke(); x.shadowBlur = 0; });
-              for (let i = chispas.length - 1; i >= 0; i--) { const p = chispas[i]; p.t += dt; if (p.t >= p.vida) { chispas.splice(i, 1); continue; }
-                const r = Math.pow(p.roce, dt), x0 = p.x, y0 = p.y; p.vx *= r; p.vy = p.vy * r + 120 * dt; p.x += p.vx * dt; p.y += p.vy * dt; const vida = 1 - p.t / p.vida;
-                x.globalAlpha = vida * a * (p.crep ? (Math.random() < 0.5 ? 1 : 0.15) : 1); x.strokeStyle = p.col; x.lineWidth = p.r * (0.5 + vida * 0.7);
-                x.beginPath(); x.moveTo(x0, y0); x.lineTo(p.x, p.y); x.stroke(); x.globalAlpha *= 0.5; x.drawImage(brillo(p.col, 6), p.x - 6, p.y - 6); }
-              if (letras) { const t0 = 2.3; letras.forEach((l) => { const u = (e - t0 - l.d) / 0.9; if (u < 0) return; const ease = suave(Math.min(1, u)), cae = Math.max(0, e - 4.3);
-                  const px = l.sx + (l.tx - l.sx) * ease, py = l.sy + (l.ty - l.sy) * ease + cae * cae * 60, tw = 0.6 + 0.4 * Math.sin(e * 9 + l.tx);
-                  x.globalAlpha = a * (u < 1 ? 0.6 : tw); x.drawImage(brillo(l.c, 4), px - 4, py - 4); }); }
-              x.shadowBlur = 0; x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+            const { W, H } = k, comp = k.compacto, esc = comp ? 0.65 : Math.min(1.15, Math.max(0.75, W / 1400));
+            const anio = k.f.dia ? k.f.dia.getUTCFullYear() : new Date().getFullYear(), anterior = anio - 1;
+            const DUR = comp ? 5 : 7.8, T_SUBIDA = 0.75, T_CAMBIO = 2.3;
+            // velo: se dibuja una vez y solo cambia su opacidad
+            const velo = lienzo(k), cvVelo = velo.canvas;
+            { const g = velo.createRadialGradient(W / 2, H * 0.4, 0, W / 2, H * 0.4, Math.max(W, H) * 0.75);
+              g.addColorStop(0, k.claro ? 'rgba(10,14,30,0.62)' : 'rgba(4,6,16,0.42)'); g.addColorStop(1, k.claro ? 'rgba(10,14,30,0.8)' : 'rgba(4,6,16,0.7)');
+              velo.fillStyle = g; velo.fillRect(0, 0, W, H); cvVelo.style.opacity = '0'; }
+            const x = lienzo(k), tx = comp || W < 520 ? null : lienzo(k);
+            const PAL = { oro: ['#ffd36b', '#fff6d8'], rojo: ['#ff5a6e', '#ffe0e5'], cian: ['#6fd6ff', '#e6f8ff'], violeta: ['#b98cff', '#f1e8ff'], verde: ['#6cf0a6', '#e3fff0'], rosa: ['#ff8fd0', '#ffe6f5'] };
+            const chispas = [], cohetes = [];
+            const mezclaHex = (a, b, t) => { const A = rgb(a), Bb = rgb(b); return `rgb(${A.map((v, i) => Math.round(v + (Bb[i] - v) * t)).join(',')})`; };
+            function estallar(px, py, tipo, col, fuerza = 1) {
+              const f = esc * fuerza, m = Math.round((comp ? 60 : tipo === 'palmera' ? 9 : tipo === 'crisantemo' ? 18 : 110) * (fuerza > 1.2 ? 1.25 : 1));
+              const ladeo = azar(0.55, 1);
+              for (let i = 0; i < m; i++) {
+                const ang = (Math.PI * 2 * i) / m + azar(-0.03, 0.03);
+                let v = 250 * f * (0.86 + Math.random() * 0.14), vida = azar(1.1, 1.6), roce = 0.32, c = col, r = azar(1.1, 2), cae = 120, centelleo = false, rastro = 0;
+                if (tipo === 'anillo') { v = 240 * f; vida = azar(1.2, 1.5); }
+                if (tipo === 'sauce') { v = 190 * f * azar(0.6, 1); vida = azar(2.4, 3.2); roce = 0.42; cae = 70; c = PAL.oro; centelleo = true; }
+                if (tipo === 'crisantemo') { v = 230 * f; vida = 0.75; }
+                if (tipo === 'palmera') { v = 300 * f; vida = 1.6; r = 3; rastro = 1; cae = 150; c = PAL.oro; }
+                let vx = Math.cos(ang) * v, vy = Math.sin(ang) * v; if (tipo === 'anillo') vy *= ladeo;
+                chispas.push({ x: px, y: py, vx, vy, vida, t: 0, col: c, r, roce, cae, centelleo, rastro, divide: tipo === 'crisantemo' });
+              }
+              if (!comp) chispas.push({ x: px, y: py, vx: 0, vy: 0, vida: 0.35, t: 0, col: col, r: 0, roce: 1, cae: 0, destello: 70 * f });
+            }
+            function dividir(p) { for (let j = 0; j < 4; j++) { const a = (Math.PI / 2) * j + Math.PI / 4 + Math.atan2(p.vy, p.vx), v = 110 * esc;
+              chispas.push({ x: p.x, y: p.y, vx: Math.cos(a) * v + p.vx * 0.3, vy: Math.sin(a) * v + p.vy * 0.3, vida: azar(0.7, 1), t: 0, col: p.col, r: 1.1, roce: 0.3, cae: 120, centelleo: true }); } }
+            // plan de lanzamientos [segundo, x, y, tipo, color]
+            const PLAN = comp
+              ? [[0.15, 0.25, 0.3, 'peonia', 'oro'], [0.7, 0.72, 0.22, 'anillo', 'cian'], [1.3, 0.45, 0.18, 'sauce', 'oro'], [1.9, 0.8, 0.3, 'peonia', 'rojo']]
+              : [[0.25, 0.18, 0.28, 'peonia', 'rojo'], [0.7, 0.82, 0.24, 'anillo', 'cian'], [1.2, 0.33, 0.14, 'crisantemo', 'oro'], [1.6, 0.68, 0.12, 'peonia', 'violeta'],
+                 [2.7, 0.12, 0.2, 'sauce', 'oro'], [3.05, 0.88, 0.3, 'peonia', 'verde'], [3.5, 0.62, 0.13, 'palmera', 'oro'], [3.9, 0.27, 0.3, 'crisantemo', 'rosa'],
+                 [4.7, 0.1, 0.24, 'peonia', 'oro'], [4.78, 0.9, 0.18, 'anillo', 'rojo'], [4.9, 0.5, 0.1, 'sauce', 'oro'], [5.0, 0.72, 0.3, 'peonia', 'cian'], [5.08, 0.3, 0.16, 'peonia', 'violeta']];
+            PLAN.forEach(([t, px, py, tipo, c]) => cohetes.push({ t, x0: W * px + azar(-30, 30), x1: W * px, y0: H + 10, y1: H * py, tipo, col: PAL[c], hecho: false }));
+            // purpurina dorada que cae al final
+            const polvo = comp ? [] : Array.from({ length: Math.round(Math.min(110, W / 12)) }, () => ({ x: azar(0, W), y: azar(-H * 0.7, -10), v: azar(40, 90), r: azar(0.8, 2), f: azar(0, 6.3), t0: azar(2.4, 3.6) }));
+            // año: «2026» → «2027» como un contador, con brillo que lo recorre
+            const fs = tx ? Math.min(168, Math.max(84, W * 0.11)) : 0, cy = H * 0.42;
+            const fuente = `800 ${fs}px Inter, "72", Arial, sans-serif`, oro = (c, y) => { const g = c.createLinearGradient(0, y - fs * 0.5, 0, y + fs * 0.45);
+              g.addColorStop(0, '#fff7d6'); g.addColorStop(0.38, '#f6d27a'); g.addColorStop(0.62, '#c08d2e'); g.addColorStop(1, '#ffe7a3'); return g; };
+            let pre = '', dA = '', dB = '', anchoPre = 0, ancho = 0;
+            if (tx) { tx.font = fuente; const sA = String(anterior), sB = String(anio); let n = 0; while (n < sA.length && sA[n] === sB[n]) n++;
+              pre = sB.slice(0, n); dA = sA.slice(n); dB = sB.slice(n); anchoPre = tx.measureText(pre).width; ancho = anchoPre + Math.max(tx.measureText(dA).width, tx.measureText(dB).width); }
+            function anioEn(e, a) {
+              tx.clearRect(0, 0, W, H); if (e < 0.5) return;
+              const ap = suave((e - 0.5) / 0.6) * a, x0 = W / 2 - ancho / 2, sube = (1 - suave((e - 0.5) / 0.8)) * 18;
+              tx.save(); tx.globalAlpha = ap; tx.font = fuente; tx.textBaseline = 'middle'; tx.textAlign = 'left';
+              tx.shadowColor = 'rgba(255,196,90,0.55)'; tx.shadowBlur = 28; tx.fillStyle = oro(tx, cy + sube);
+              tx.fillText(pre, x0, cy + sube);
+              const u = Math.max(0, Math.min(1, (e - T_CAMBIO) / 0.55)), ue = u < 1 ? 1 - Math.pow(1 - u, 3) * (1 - 1.7 * u * (1 - u)) : 1;
+              tx.save(); tx.beginPath(); tx.rect(x0 + anchoPre - 4, cy - fs * 0.62, ancho, fs * 1.2); tx.clip();
+              if (u < 1) { tx.globalAlpha = ap * (1 - u); tx.fillText(dA, x0 + anchoPre, cy + sube - ue * fs * 0.95); }
+              if (u > 0) { tx.globalAlpha = ap; tx.fillStyle = oro(tx, cy + sube + (1 - ue) * fs * 0.95); tx.fillText(dB, x0 + anchoPre, cy + sube + (1 - ue) * fs * 0.95); }
+              tx.restore();
+              // brillo que recorre el número una vez
+              const b = (e - T_CAMBIO - 0.6) / 1.1;
+              if (b > 0 && b < 1) { tx.shadowBlur = 0; tx.globalCompositeOperation = 'source-atop'; const bx = x0 - 80 + (ancho + 160) * b, g = tx.createLinearGradient(bx - 70, 0, bx + 70, 0);
+                g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, 'rgba(255,255,255,0.85)'); g.addColorStop(1, 'rgba(255,255,255,0)'); tx.globalAlpha = ap; tx.fillStyle = g; tx.fillRect(bx - 70, cy - fs, 140, fs * 2); }
+              tx.restore();
+              // saludo
+              const s = suave((e - T_CAMBIO - 0.35) / 0.7);
+              if (s > 0) { tx.save(); tx.globalAlpha = s * a; tx.font = `600 ${Math.round(Math.max(13, fs * 0.15))}px Inter, "72", Arial, sans-serif`; tx.textAlign = 'center'; tx.textBaseline = 'middle';
+                if ('letterSpacing' in tx) tx.letterSpacing = `${(0.32 * Math.max(13, fs * 0.15)).toFixed(1)}px`; tx.fillStyle = '#fbe8b8'; tx.shadowColor = 'rgba(0,0,0,0.5)'; tx.shadowBlur = 8;
+                tx.fillText('FELIZ AÑO NUEVO', W / 2, cy + fs * 0.62 + (1 - s) * 8); tx.restore(); }
+            }
+            let cambio = false;
+            return animar(DUR, (e, a, dt) => {
+              cvVelo.style.opacity = String(Math.min(suave(e / 0.6), a));
+              x.globalCompositeOperation = 'destination-out'; x.fillStyle = `rgba(0,0,0,${Math.min(1, 8 * dt)})`; x.fillRect(0, 0, W, H); x.globalCompositeOperation = 'lighter';
+              if (tx && !cambio && e >= T_CAMBIO + 0.25) { cambio = true; estallar(W / 2 - ancho / 2 + anchoPre + ancho * 0.12, cy, 'anillo', PAL.oro, 1.35); }
+              cohetes.forEach((p) => { const u = (e - p.t) / T_SUBIDA; if (u < 0 || p.hecho) return; if (u >= 1) { p.hecho = true; estallar(p.x1, p.y1, p.tipo, p.col); return; }
+                const s = suave(u), px = p.x0 + (p.x1 - p.x0) * s + Math.sin(e * 30 + p.t) * 0.8, py = p.y0 + (p.y1 - p.y0) * s;
+                x.globalAlpha = a; x.strokeStyle = p.col[1]; x.lineWidth = 2; x.lineCap = 'round'; x.beginPath(); x.moveTo(p.lx ?? px, p.ly ?? py); x.lineTo(px, py); x.stroke();
+                x.drawImage(brillo(p.col[1], 5), px - 5, py - 5); p.lx = px; p.ly = py;
+                if (Math.random() < 0.7) chispas.push({ x: px, y: py, vx: azar(-20, 20), vy: azar(20, 60), vida: azar(0.3, 0.6), t: 0, col: ['#ffcf7a', '#fff1c9'], r: 0.9, roce: 0.4, cae: 90 }); });
+              for (let i = chispas.length - 1; i >= 0; i--) { const p = chispas[i]; p.t += dt;
+                if (p.t >= p.vida) { chispas.splice(i, 1); if (p.divide) dividir(p); continue; }
+                const vida = 1 - p.t / p.vida;
+                if (p.destello) { x.globalAlpha = a * vida * vida * 0.35; const rr = p.destello * (0.5 + 0.5 * (1 - vida)); x.drawImage(brillo(p.col[0], 32), p.x - rr, p.y - rr, rr * 2, rr * 2); continue; }
+                const r = Math.pow(p.roce, dt), x0 = p.x, y0 = p.y; p.vx *= r; p.vy = p.vy * r + p.cae * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+                const tono = p.t < 0.25 ? mezclaHex(p.col[1], p.col[0], p.t / 0.25) : p.col[0];
+                x.globalAlpha = vida * a * (p.centelleo && vida < 0.6 ? (Math.random() < 0.55 ? 1 : 0.1) : 1); x.strokeStyle = tono; x.lineWidth = p.r * (0.45 + vida * 0.75); x.lineCap = 'round';
+                x.beginPath(); x.moveTo(x0, y0); x.lineTo(p.x, p.y); x.stroke();
+                if (p.rastro && Math.random() < 0.5) chispas.push({ x: p.x, y: p.y, vx: azar(-15, 15), vy: azar(10, 40), vida: azar(0.4, 0.8), t: 0, col: PAL.oro, r: 0.9, roce: 0.4, cae: 60, centelleo: true });
+                x.globalAlpha *= 0.55; x.drawImage(brillo(p.col[0], 6), p.x - 6, p.y - 6); }
+              polvo.forEach((d) => { if (e < d.t0) return; d.y += d.v * dt; const px = d.x + Math.sin(e * 1.6 + d.f) * 10, tw = 0.45 + 0.55 * Math.abs(Math.sin(e * 5 + d.f));
+                x.globalAlpha = a * tw * 0.9; x.drawImage(brillo('#ffe3a0', 4), px - 4 * d.r, d.y - 4 * d.r, 8 * d.r, 8 * d.r); });
+              x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+              if (tx) anioEn(e, a);
             }, fin);
           },
           confeti(k, fin) {
@@ -19308,14 +19371,19 @@ async function maybeAutoStartTour() {
             const conEst = pend.filter((it) => estadoDe(it).confirmado).length;
             const venc = pend.filter((it) => vencido(notaDe(it))).length;
             const dato = (n, l, accion, cls) => (accion ? `<button type="button" class="bkl-dato ${cls || ''}" data-bkl-dato="${accion}"><b>${n}</b><span>${l}</span></button>` : `<div class="bkl-dato ${cls || ''}"><b>${n}</b><span>${l}</span></div>`);
-            return `<div class="bkl-franja">
-                ${dato(pend.length, `pendientes al ${fmt(modelo.corte).slice(0, 5)}`, 'todos', 'hoy')}
-                ${dato(pl('P1'), 'ATE', 'P1')}${dato(pl('P2'), 'LIMA', 'P2')}
-                ${dato(pend.length - nue, 'del backlog', 'arrastre', 'bk')}${dato(nue, 'solicitudes del mes', 'nuevos', 'nuevo')}
-                ${dato(prog, 'en el Programa de producción', 'prog', 'prog')}
-                ${(() => { const env = pend.filter((it) => prodEstInfo(prodEstDe(it)).cls === 'env').length; return env ? dato(env, 'esperan al jefe o gerente de Producción', 'prodEnv') : ''; })()}
-                ${dato(pend.filter((it) => (it.cc || []).some(CcBacklog.esCc)).length, 'esperan un CC o NC con código', 'cc', 'cc')}
-                ${dato(pend.length - conEst, 'sin estatus elegido', 'sinNota')}${venc ? dato(venc, 'compromisos vencidos', 'vencidos', 'venc') : ''}
+            const env = pend.filter((it) => prodEstInfo(prodEstDe(it)).cls === 'env').length;
+            const conCc = pend.filter((it) => (it.cc || []).some(CcBacklog.esCc)).length;
+            // Jerarquía: el total manda; debajo, de dónde vienen y dónde están; lo vencido aparte como alerta.
+            return `<div class="bkl-franja jv">
+                <div class="bkl-grupo principal">
+                    ${dato(pend.length, `pendientes al ${fmt(modelo.corte).slice(0, 5)}`, 'todos', 'hoy')}
+                    <div class="bkl-grupo-sub">${dato(pl('P1'), 'ATE', 'P1')}${dato(pl('P2'), 'LIMA', 'P2')}</div>
+                </div>
+                <div class="bkl-grupo"><span class="bkl-grupo-tit">De dónde vienen</span>
+                    <div class="bkl-grupo-sub">${dato(pend.length - nue, 'del backlog', 'arrastre', 'bk')}${dato(nue, 'solicitudes del mes', 'nuevos', 'nuevo')}</div></div>
+                <div class="bkl-grupo"><span class="bkl-grupo-tit">Dónde están</span>
+                    <div class="bkl-grupo-sub">${dato(prog, 'en el Programa', 'prog', 'prog')}${env ? dato(env, 'esperan al jefe o gerente', 'prodEnv') : ''}${dato(conCc, 'esperan un CC o NC', 'cc', 'cc')}${dato(pend.length - conEst, 'sin estatus', 'sinNota')}</div></div>
+                ${venc ? `<div class="bkl-grupo alerta">${dato(venc, 'compromisos vencidos', 'vencidos', 'venc')}</div>` : ''}
             </div>`;
         }
         // Buscar un código que no sale en la lista (11/12/2026): dice qué tiene SAP de ese RMD o solicitud y por qué no es pendiente,
@@ -21297,6 +21365,90 @@ async function maybeAutoStartTour() {
         .ir-aut-btn .n { font-size:12px; font-weight:600; opacity:.9; }
         .ir-aut-btn.arriba { background:var(--field-bg, #1e293b); color:var(--field-text, #e2e8f0); border-color:var(--field-border, #334155); }
         @media print { .ir-aut-btn { display:none !important; } }
+    </style>
+    <style id="jerarquia-visual">
+        /* ===== Jerarquía visual (30/12/2026) =====
+           Tres niveles en toda la página:
+             1) el número que responde «¿cómo vamos?» en cada bloque: grande, en el color del texto (o el de su estado si es la meta);
+             2) los números de apoyo: medianos y neutros; el color de su etapa o responsable va en una franja fina, no en la cifra;
+             3) contexto (fechas, cargas, «de N»): pequeño y apagado.
+           Los ceros se apagan para que la vista vaya a lo que tiene trabajo. Solo estilos: la lógica y los clics no cambian. */
+        :root { --jv-n1: clamp(30px, 2.6vw, 38px); --jv-n2: 22px; --jv-n3: 15px; --jv-mute: var(--slate-500); }
+
+        /* ---------- Producción: fila de RMD pendientes ---------- */
+        .val-kpi-num { color: var(--app-text) !important; font-weight: 650; letter-spacing: -0.02em; }
+        .val-kpi--ok .val-kpi-num, .val-kpi--pend .val-kpi-num { color: var(--app-text) !important; }
+        .val-kpi::after { height: 3px; }
+        #kpi-val-rmd, #carKpiRmd { font-size: var(--jv-n1) !important; line-height: 1.1; letter-spacing: -0.03em; }
+        .rmd-pendientes-highlight { display: flex; flex-direction: column; justify-content: center; }
+
+        /* ---------- Producción: datos del Programa cargado (nivel 3: una fila compacta, sin colores) ---------- */
+        .kpi-programa > .card { padding: 10px 14px !important; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; text-align: left !important; }
+        .kpi-programa > .card > p:first-child { font-size: 10.5px; letter-spacing: .06em; color: var(--slate-400); margin: 0; }
+        .kpi-programa > .card > p:last-child { margin: 0 !important; font-size: 17px !important; line-height: 1.2 !important; font-weight: 650 !important; font-variant-numeric: tabular-nums;
+            color: var(--app-text) !important; background: none !important; -webkit-text-fill-color: currentColor; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        /* ---------- Indicadores: flujo de etapas ---------- */
+        :is(#tab-status, #prodAcumulado) .flx .sts-caja { color: var(--app-text); font-size: var(--jv-n2); font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
+            background: var(--surface-1); border-color: var(--card-border); box-shadow: none; height: 58px; border-radius: 10px; }
+        :is(#tab-status, #prodAcumulado) .flx .sts-caja::after { display: none; }
+        :is(#tab-status, #prodAcumulado) .flx .sts-caja::before { height: 2px; background: rgb(var(--c)); opacity: .85; }
+        :is(#tab-status, #prodAcumulado) .flx .sts-rama .sts-caja { height: 50px; font-size: 20px; }
+        /* la meta del flujo: Autorizado, más grande y en verde */
+        :is(#tab-status, #prodAcumulado) .flx .sts-caja.ok { color: rgb(var(--ok-rgb)); font-size: var(--jv-n1); height: 70px; border-color: rgba(var(--ok-rgb) / .35); background: rgba(var(--ok-rgb) / .06); }
+        /* ceros: sin caja, en gris, para que no compitan */
+        :is(#tab-status, #prodAcumulado) .flx .sts-caja.cero { color: var(--jv-mute); font-weight: 500; font-size: 18px; background: transparent; border-style: dashed; border-color: var(--card-border); }
+        :is(#tab-status, #prodAcumulado) .flx .sts-caja.cero::before { display: none; }
+        :is(#tab-status, #prodAcumulado) .flx button.sts-caja:hover { transform: none; border-color: rgba(var(--c) / .6); background: rgba(var(--c) / .07); box-shadow: none; }
+        :is(#tab-status, #prodAcumulado) .flx .sts-etapa-nombre { color: var(--slate-400); font-weight: 600; }
+        /* el recorrido de luz se muestra dos vueltas al aparecer y se detiene (antes no paraba) */
+        :is(#tab-status, #prodAcumulado) .flx .sts-caja.flx-paso, :is(#tab-status, #prodAcumulado) .flx .sts-etapa.flx-paso-lbl .flx-n,
+        :is(#tab-status, #prodAcumulado) .flx-svg .flx-tramo { animation-iteration-count: 2; }
+        .sts-aut-cuenta .bk, .sts-aut-cuenta .nue { color: var(--slate-400); font-weight: 500; }
+        .sts-aut-cuenta .bk :is(b, a, button, span), .sts-aut-cuenta .nue :is(b, a, button, span) { color: var(--app-text); font-weight: 650; }
+
+        /* Totales de la planta (Programa / Backlog): neutros, con un punto del color que los distingue */
+        :is(#tab-status, #prodAcumulado) .sts-total.prog, :is(#tab-status, #prodAcumulado) .sts-total.bk { color: var(--app-text); background: var(--surface-1-faint); border: 1px solid var(--card-border); font-weight: 600; }
+        :is(#tab-status, #prodAcumulado) .sts-total.prog::before, :is(#tab-status, #prodAcumulado) .sts-total.bk::before { content: ''; width: 7px; height: 7px; border-radius: 50%; align-self: center; }
+        :is(#tab-status, #prodAcumulado) .sts-total.prog::before { background: rgb(var(--copper-rgb)); }
+        :is(#tab-status, #prodAcumulado) .sts-total.bk::before { background: rgb(var(--info-rgb)); }
+
+        /* Avance del mes (lado derecho): es el titular de cada planta */
+        :is(#tab-status, #prodAcumulado) .sts-avance-mini { border-width: 1px; border-color: var(--card-border) !important; border-top: 3px solid; padding: 10px 8px; gap: 2px; }
+        :is(#tab-status, #prodAcumulado) .sts-avance-mini.prog { border-top-color: rgb(var(--copper-rgb)) !important; }
+        :is(#tab-status, #prodAcumulado) .sts-avance-mini.bk { border-top-color: rgb(var(--info-rgb)) !important; }
+        :is(#tab-status, #prodAcumulado) .sts-avance-mini b { font-size: 24px; color: var(--app-text) !important; font-weight: 700; letter-spacing: -0.02em; }
+        :is(#tab-status, #prodAcumulado) .sts-avance-mini small { color: var(--slate-400); font-weight: 600; }
+        :is(#tab-status, #prodAcumulado) .sts-avance-txt b { font-size: 18px; letter-spacing: -0.01em; }
+
+        /* Resumen del mes (tarjetas al pie): cifras neutras, el color en una franja superior */
+        :is(#tab-status, #prodAcumulado) .sts-res { position: relative; overflow: hidden; }
+        :is(#tab-status, #prodAcumulado) .sts-res b { color: var(--app-text) !important; font-weight: 700; letter-spacing: -0.02em; }
+        :is(#tab-status, #prodAcumulado) .sts-res:is(.plum, .ok, .copper)::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 3px; }
+        :is(#tab-status, #prodAcumulado) .sts-res.plum::before { background: rgb(var(--plum-rgb)); }
+        :is(#tab-status, #prodAcumulado) .sts-res.ok::before { background: rgb(var(--ok-rgb)); }
+        :is(#tab-status, #prodAcumulado) .sts-res.copper::before { background: rgb(var(--copper-rgb)); }
+
+        /* ---------- BACKLOG: franja agrupada ---------- */
+        #tab-backlog .bkl-franja.jv { display: grid; grid-template-columns: auto auto 1fr auto; gap: 10px; align-items: stretch; }
+        #tab-backlog .bkl-grupo { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--card-border); border-radius: 12px; background: var(--surface-1-faint); min-width: 0; }
+        #tab-backlog .bkl-grupo-tit { font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--slate-400); }
+        #tab-backlog .bkl-grupo-sub { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+        #tab-backlog .bkl-franja.jv .bkl-dato { padding: 2px 4px; border: 0; background: none; border-radius: 6px; }
+        #tab-backlog .bkl-franja.jv button.bkl-dato:hover { background: rgba(var(--accent-rgb) / .08); }
+        #tab-backlog .bkl-franja.jv .bkl-dato b { font-size: 17px; color: var(--app-text) !important; }
+        #tab-backlog .bkl-franja.jv .bkl-dato span { color: var(--slate-400); }
+        #tab-backlog .bkl-franja.jv .bkl-dato.bk b::before, #tab-backlog .bkl-franja.jv .bkl-dato.nuevo b::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 3px; }
+        #tab-backlog .bkl-franja.jv .bkl-dato.bk b::before { background: rgb(var(--plum-rgb)); }
+        #tab-backlog .bkl-franja.jv .bkl-dato.nuevo b::before { background: rgb(var(--copper-rgb)); }
+        #tab-backlog .bkl-grupo.principal { flex-direction: row; align-items: center; gap: 16px; border-color: rgba(var(--accent-rgb) / .45); background: rgba(var(--accent-rgb) / .07); }
+        #tab-backlog .bkl-grupo.principal > .bkl-dato.hoy { flex-direction: column; align-items: flex-start; gap: 0; padding: 0 4px; }
+        #tab-backlog .bkl-grupo.principal > .bkl-dato.hoy b { font-size: var(--jv-n1); line-height: 1.05; letter-spacing: -0.03em; color: var(--accent-strong) !important; }
+        #tab-backlog .bkl-grupo.principal .bkl-grupo-sub { flex-direction: column; gap: 2px; padding-left: 14px; border-left: 1px solid var(--card-border); }
+        #tab-backlog .bkl-grupo.alerta { justify-content: center; border-color: rgba(var(--danger-rgb) / .45); background: rgba(var(--danger-rgb) / .07); }
+        #tab-backlog .bkl-grupo.alerta .bkl-dato b { color: rgb(var(--danger-rgb)) !important; font-size: 20px; }
+        @media (max-width: 900px) { #tab-backlog .bkl-franja.jv { grid-template-columns: 1fr 1fr; } #tab-backlog .bkl-grupo.principal { grid-column: 1 / -1; } }
+        @media (max-width: 520px) { #tab-backlog .bkl-franja.jv { grid-template-columns: 1fr; } }
     </style>
     <script>
     // Cabeceras fijas del BACKLOG (12/12/2026): decide por tabla si cabe a lo ancho (.cabe: encabezado pegado a la ventana)
