@@ -69,6 +69,7 @@ const REGLAS = [
   ['mis', 7, /\bmis (solicitudes|pedidos)\b|\bmi (solicitud|pedido)\b|\bcomo va (mi|el|la)\b|\bseguimiento\b|\bque paso con (mi|el|la)\b/],
   ['consulta', 3, /\b(error|problema|falla|fallo|no carga|detenid\w*|no funciona|no responde|se cuelga|no abre|parad\w*)\b/],
   ['consulta', 3, /\b(analista|hablar con|comunicar(me)? con|una persona|llamar)\b/],
+  ['consulta', 3, /\b(tengo|tenemos|quiero|quisiera|necesito)( hacer(le|les)?)?( una| unas| algunas)? (duda|consulta|pregunta)s?\b/],
   ['consulta', 2, /\b(agregar|anadir|crear|falta) (un |el |los )?paso\w*|\bcambiar (el )?texto\b|\brango\b|\bversion nueva\b|\bnueva version\b/],
   ['ayuda', 6, /^(ayuda|help|\?+|opciones)$|\bque (puedes|puede|sabes|sabe) hacer\b|\bcomo (funciona|te uso|lo uso|se usa)\b|\b(en )?que me (puedes|puede) ayudar\b/],
   ['explorar', 5, /\b(buscar|busca|busque|buscame|ficha|explorar|presentaciones|todos los rmd|que (rmd )?(hay|tiene|tienen) de)\b/],

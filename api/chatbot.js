@@ -27,6 +27,25 @@ const PLANTAS = ['ATE', 'LIMA'];
 const corto = (v, max = 80) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '');
 const entero = (v, min, max, defecto) => (Number.isInteger(v) ? Math.min(max, Math.max(min, v)) : defecto);
 
+const COLUMNAS_PROPIAS = 'id,creado,tipo,resumen,estado,rmd,producto,etapa,op_lote,material,detalle,cambios,resultado,respuesta_analista,ejecucion_inicio,ejecutado_en';
+const TERMINADAS = ['ejecutada', 'revisar', 'rechazada', 'resuelta'];
+const DOCUMENTOS = { plantilla: 'Plantilla para Producción', pdf_master: 'PDF del master', estado_rmd: 'Estado en SAP' };
+
+/** Lo que el chat web muestra de una solicitud propia. Al terminar, el mismo texto que recibiría por WhatsApp. */
+function propia(s) {
+  const doc = DOCUMENTOS[((s.cambios || [])[0] || {}).accion];
+  const titulo = doc || (s.tipo === 'cambio' && (s.cambios || []).length ? s.resumen : String(s.resumen || '').split(/ - (?:RMD|lote|material) |: /)[0]);
+  const lineas = String(s.detalle || '').split('\n');
+  return {
+    id: s.id, creado: s.creado, tipo: s.tipo, titulo, resumen: s.resumen, estado: s.estado, rmd: s.rmd || '', producto: s.producto || '', etapa: s.etapa || '',
+    lote: s.op_lote || '', material: s.material || '',
+    detalle: doc ? '' : (s.tipo === 'cambio' && (s.cambios || []).length ? lineas.slice(1).map((l) => l.replace(/^- /, '')).join('\n') : s.detalle || ''),
+    respuesta_analista: s.respuesta_analista || '', inicio: s.ejecucion_inicio || null, fin: s.ejecutado_en || null,
+    aviso: TERMINADAS.includes(s.estado) ? textoParaPersona(s) : '',
+    avance: s.estado === 'ejecutando' ? s.resultado || '' : '',
+  };
+}
+
 /** El explorador del chat web: consultas de solo lectura sobre los datos de SAP que ya tiene Status RMD. */
 async function explorar(b, res) {
   const ix = await datosSap();
@@ -70,7 +89,7 @@ export default async function handler(req, res) {
         const contacto = String(b.contacto || '').trim();
         if (!texto || !/^web:[\w-]{8,64}$/.test(contacto)) return res.status(400).json({ error: 'Falta el mensaje o el contacto.' });
         const r = await atender({ canal: 'web', contacto, nombre: b.nombre, area: b.area, confiable: conClave(req) }, texto);
-        return res.json(r);
+        return res.json({ ...r, solicitudes: r.solicitudes.map(propia) });
       }
 
       case 'reiniciar':
@@ -84,21 +103,10 @@ export default async function handler(req, res) {
         return await explorar(b, res);
 
       case 'mis_solicitudes': {
-        // Para el chat web: al terminar, el mismo texto que recibiría por WhatsApp (sin el detalle técnico del ejecutor).
         const contacto = String(b.contacto || '');
         if (!/^web:[\w-]{8,64}$/.test(contacto)) return res.status(400).json({ error: 'Falta el contacto.' });
-        const filas = await sb(
-          `chatbot_solicitudes?contacto=eq.${enc(contacto)}&select=id,creado,tipo,resumen,estado,rmd,resultado,respuesta_analista,ejecucion_inicio,ejecutado_en&order=id.desc&limit=60`
-        );
-        const FINALES = ['ejecutada', 'revisar', 'rechazada', 'resuelta'];
-        return res.json({
-          solicitudes: filas.map((s) => ({
-            id: s.id, creado: s.creado, tipo: s.tipo, resumen: s.resumen, estado: s.estado, respuesta_analista: s.respuesta_analista,
-            inicio: s.ejecucion_inicio || null, fin: s.ejecutado_en || null,
-            aviso: FINALES.includes(s.estado) ? textoParaPersona(s) : '',
-            avance: s.estado === 'ejecutando' ? s.resultado || '' : '',
-          })),
-        });
+        const filas = await sb(`chatbot_solicitudes?contacto=eq.${enc(contacto)}&select=${COLUMNAS_PROPIAS}&order=id.desc&limit=60`);
+        return res.json({ solicitudes: filas.map(propia) });
       }
 
       // ---- bandeja del analista ----

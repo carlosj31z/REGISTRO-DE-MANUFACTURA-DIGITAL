@@ -1,9 +1,10 @@
 // Servidor local para probar el chat web sin Vercel:
-//   node herramientas/chatbot/servidor_local.mjs [--simulado [--datos] [--ejecutor]] [--puerto 3000]
-// Con --simulado no hace falta ninguna clave (Supabase en memoria). --datos carga los datos de SAP de prueba
-// (datos_prueba.mjs) y --ejecutor imita al ejecutor de GitHub Actions (toma las solicitudes «lista», avisa el avance y las
-// termina), para ver el seguimiento en vivo del chat. Sin --simulado usa las variables de entorno reales.
-// Abre http://localhost:3000/chatbot/whatsapp.html
+//   node herramientas/chatbot/servidor_local.mjs [--simulado [--datos | --demo [--copias n]] [--ejecutor]] [--puerto 3000]
+// Con --simulado no hace falta ninguna clave (Supabase en memoria). --datos carga los pocos RMD de prueba que usan las
+// pruebas automáticas y --demo un maestro inventado más grande, para ver el explorador lleno (--copias lo multiplica).
+// --ejecutor imita al ejecutor de GitHub Actions (toma las solicitudes «lista», avisa el avance y las termina), para ver el
+// seguimiento en vivo del chat. Sin --simulado usa las variables de entorno reales.
+// Abre http://localhost:3000/asistente
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +16,9 @@ if (process.argv.includes('--simulado')) {
   process.env.CHATBOT_CLAVE_ANALISTA ||= 'analista';
   const sim = await import('./simulado.mjs');
   sim.instalar();
-  if (process.argv.includes('--datos')) sim.tablas.rmd_dashboard_kv.push(...(await import('./datos_prueba.mjs')).kvDePrueba());
+  const datos = await import('./datos_prueba.mjs');
+  if (process.argv.includes('--datos')) sim.tablas.rmd_dashboard_kv.push(...datos.kvDePrueba());
+  if (process.argv.includes('--demo')) sim.tablas.rmd_dashboard_kv.push(...datos.kvDeDemostracion({ copias: Number(arg('--copias', 1)) }));
   if (process.argv.includes('--ejecutor')) {
     setInterval(() => {
       const ahora = Date.now();
@@ -45,8 +48,9 @@ http.createServer(async (req, res) => {
     req.body = crudo ? JSON.parse(crudo) : {};
     return chatbot(req, res);
   }
-  const archivo = path.join(raiz, url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname);
+  const ruta = url.pathname === '/asistente' ? '/chatbot/whatsapp.html' : url.pathname; // como el rewrite de vercel.json
+  const archivo = path.join(raiz, ruta.endsWith('/') ? ruta + 'index.html' : ruta);
   if (!archivo.startsWith(raiz) || !fs.existsSync(archivo)) { res.statusCode = 404; return res.end('No existe'); }
   res.setHeader('Content-Type', archivo.endsWith('.html') ? 'text/html; charset=utf-8' : 'text/plain');
   fs.createReadStream(archivo).pipe(res);
-}).listen(Number(arg('--puerto', 3000)), () => console.log(`http://localhost:${arg('--puerto', 3000)}/chatbot/`));
+}).listen(Number(arg('--puerto', 3000)), () => console.log(`http://localhost:${arg('--puerto', 3000)}/asistente`));

@@ -1,4 +1,7 @@
 {
+  "rewrites": [
+    { "source": "/asistente", "destination": "/chatbot/whatsapp.html" }
+  ],
   "headers": [
     {
       "source": "/vendor/(.*)",

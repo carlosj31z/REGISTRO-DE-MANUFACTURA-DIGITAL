@@ -25,9 +25,18 @@ const DECIMALES = [1, 2, 3, 4, 5, 6, 0];
 const TEMAS = [
   ['Error del portal', 'incidencia', 'normal'],
   ['OP o lote detenido', 'incidencia', 'alta'],
-  ['Otro cambio en el RMD (pasos, textos, rangos, versión nueva…)', 'cambio', 'normal'],
-  ['Otra consulta', 'consulta', 'normal'],
+  ['Otro cambio en el RMD', 'cambio', 'normal'],
+  ['Consulta', 'consulta', 'normal'],
 ];
+/** El tema de una consulta por sus palabras (número de TEMAS), o null. */
+const temaDe = (c = '') => (/\b(detenid\w*|parad\w*|no (puedo|podemos) (iniciar|empezar|avanzar)|urgente)\b/.test(c) ? 2
+  : /\b(error|no carga|falla\w*|fallo|se cuelga|no responde|no abre|no (me |nos )?deja)\b/.test(c) ? 1
+    : /\b(agregar|anadir|crear|falta|rango|texto|version nueva|nueva version)\b/.test(c) ? 3 : null);
+/** «Tengo una duda: ¿qué es la vigente?»: la pregunta sola. */
+const sinPreambulo = (t) => t.replace(/^(?:(?:hola|buen[oa]s?(?: d[ií]as| tardes| noches)?)[\s,.]+)?(?:tengo|tenemos|(?:quiero|quisiera|deseo) hacer(?:le|les)?|les? hago) una (?:duda|consulta|pregunta)\s*[:,.;]\s*(?=\S+\s+\S+\s+\S)/i, '');
+/** Un mensaje que solo pide hablar con el analista («consultar al analista sobre el RMD 22…, envase»), sin decir todavía qué. */
+const soloPideConsultar = (c = '') => c.replace(/[^a-z0-9ñ ]+/g, ' ').split(/\s+/).filter((w) => /[a-zñ]{3,}/.test(w)
+  && !/^(consult\w*|dudas?|preguntas?|preguntar|analistas?|documentacion|tecnica|sobre|rmds?|lote|orden|material|producto|para|con|del|las|los|una|uno|tengo|tenemos|quiero|quisiera|necesito|necesitamos|deseo|hacer|hacerle|hablar|comunicar\w*|llamar|pasar\w*|alguien|persona|ayuda|favor|por|buen[oa]s?|dias|tardes|noches|hola|gracias|que|fabricacion|envase|acondicionado|recubrimiento|inspeccion|planta|ate|lima)$/.test(w)).length < 2;
 
 // Pedidos de solo lectura que el ejecutor atiende en SAP.
 const LECTURAS = {
@@ -258,6 +267,8 @@ const inputLectura = (d) => {
   return { tipo: T.tipo, prioridad: 'normal', resumen: `${T.titulo} - ${donde(d)}`, ...ubicacionInput(d), detalle: `${T.titulo} del ${donde(d)}.`, cambios: [{ accion: T.accion }] };
 };
 
+const recorte = (v, max) => { const s = String(v || '').replace(/\s+/g, ' ').trim(); return s.length > max ? `${s.slice(0, max - 1).trim()}…` : s; };
+
 async function registrar(quien, d) {
   if (await excedeLimite(quien)) {
     return { solicitud: null, texto: `${AVISO_LIMITE}\n\n0. Volver al menú` };
@@ -269,7 +280,8 @@ async function registrar(quien, d) {
   } else if (d.flujo === 'consulta') {
     const [tema, tipo, prioridad] = TEMAS[(d.tema || 4) - 1], titulo = d.titulo || tema;
     input = {
-      tipo, prioridad: d.op ? 'alta' : prioridad, resumen: `${titulo}${tieneUbicacion(d) ? ` - ${donde(d)}` : ''}`,
+      tipo, prioridad: d.op ? 'alta' : prioridad,
+      resumen: tieneUbicacion(d) ? `${titulo} - ${donde(d)}` : `${titulo}: ${recorte(d.descripcion, 80)}`,
       ...u, detalle: d.descripcion, cambios: [],
     };
   } else {
@@ -505,9 +517,8 @@ const PREGUNTA = {
   predNum: 'Escriba el número del paso desde el que debe poder registrarse, por ejemplo 4.4.5.',
   predParalelo: 'Para que se registren en paralelo, deben depender del mismo paso anterior. ¿Cuál es? Escriba su número, por ejemplo 4.4.5.',
   decimales: lista('¿Cuántos decimales necesita?', DECIMALES.map((n) => (n === 0 ? 'Sin decimales (0)' : n === 1 ? '1 decimal' : `${n} decimales`))),
-  tema: lista('¿Qué tipo de consulta es?', TEMAS.map((t) => t[0])),
-  opConsulta: lista('¿Sobre qué es la consulta?', ['Un lote u orden en proceso', 'Un producto (le doy el código del material)', 'No es sobre un RMD en particular']),
-  descripcion: 'Cuénteme en un solo mensaje lo que necesita (qué paso, qué ocurre y qué espera).',
+  opConsulta: lista('¿De qué RMD se trata?', ['De un lote u orden en proceso', 'De un producto (por su nombre o su material)', 'De ninguno en particular']),
+  descripcion: (d) => `Escriba en un solo mensaje su consulta${tieneUbicacion(d) ? ` sobre el ${donde(d)}` : ''}: qué paso, qué ocurre y qué necesita. Se la paso al analista de Documentación Técnica.`,
   otroCambio: lista('¿Qué otro cambio necesita en el mismo RMD?', ['Habilitar un paso', 'Cambiar los decimales de un dato'], 'Cancelar todo'),
   pasarAnalista: lista('No estoy seguro de haberle entendido. ¿Le paso su mensaje al analista de Documentación Técnica tal cual?', ['Sí, enviarlo al analista', 'No, ver el menú']),
   queEsNumero: (v) => lista(`¿Qué es el ${v}?`, ['Un lote o un número de orden', 'Un código de material', 'El código del RMD']),
@@ -530,11 +541,11 @@ function confirmarTexto(d) {
 /** Lo que falta preguntar (o registrar, si ya está todo). */
 function siguientePaso(d, ctx) {
   if (d.flujo === 'consulta') {
-    if (d.tema == null) return ['tema', PREGUNTA.tema];
+    if (!d.descripcion) return ['descripcion', PREGUNTA.descripcion(d)];
     if (d.op === undefined && d.material === undefined && !d.rmd) return ['opConsulta', PREGUNTA.opConsulta];
     if (d.opcFam) return ['elegirFamilia', lista('Encontré varios RMD. ¿Cuál es?', d.opcFam.map(textoOpcionFamilia))];
     if (tieneUbicacion(d) && !d.etapa) return ['etapa', lista('¿De qué etapa es el RMD?', d.opcEtapas || ETAPAS)];
-    return d.descripcion ? ['registrar', ''] : ['descripcion', PREGUNTA.descripcion];
+    return ['registrar', ''];
   }
   if (!tieneUbicacion(d)) return ['ubicar', lista('¿Cómo ubico el RMD?', opcionesUbicar(d, ctx).map((o) => o[1]))];
   if (d.opcFam) return ['elegirFamilia', lista('Encontré varios RMD con esos datos. ¿Cuál es?', d.opcFam.map(textoOpcionFamilia))];
@@ -713,7 +724,7 @@ const cambioAlgo = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
  * @returns {Promise<{texto:string, solicitudes:object[], bloques?:object[]}>}
  */
 export async function atender(quien, texto) {
-  const t = String(texto || '').trim();
+  const t = sinPreambulo(String(texto || '').trim());
   const est = await cargar(quien.contacto);
   const { paso } = est;
   let { d, ctx } = est;
@@ -771,14 +782,14 @@ export async function atender(quien, texto) {
     const { texto: filas, bloque } = presentarGrupos(grupos || gruposDeFamilias(vista));
     const listas = conLote && fams.length <= 2 * L.LOTE_MAX ? L.clasificar(fams, 'plantilla').listas : [];
     const opciones = listas.length >= 2 ? [`Pedir la plantilla de ${listas.length === fams.length ? `los ${listas.length}` : `los ${listas.length} que se pueden enviar`}`] : [];
-    const cola = [`Escriba el número para ver su ficha completa${opciones.length ? ' o elija:' : '.'}`,
-      ...opciones.map((o, i) => `${vista.length + i + 1}. ${o}`), '0. Volver al menú'].join('\n');
+    const elecciones = [...opciones.map((o, i) => `${vista.length + i + 1}. ${o}`), '0. Volver al menú'];
+    const cola = [`Escriba el número para ver su ficha completa${opciones.length ? ' o elija:' : '.'}`, ...elecciones].join('\n');
     const cabeza = [...notas, titulo].filter(Boolean).join('\n');
     const ix = await datos();
     const nota = [total > vista.length ? `Se muestran ${vista.length} de ${total}. Para acotar escriba, por ejemplo, «solo envase», «planta Lima» o parte del nombre.` : '', pie, D.textoFrescura(ix)].filter(Boolean).join(' ');
     const l = vista.map((r) => r.linaje);
     return responder('explorar', [cabeza, filas, nota, cola].filter(Boolean).join('\n\n'), { l, lp: listas.map((r) => r.linaje), origen: origen || { tipo: 'lista', l } }, [], {
-      bloques: [...(cabeza ? [{ tipo: 'texto', texto: cabeza }] : []), bloque, ...(nota ? [{ tipo: 'nota', texto: nota }] : []), { tipo: 'texto', texto: cola }],
+      bloques: [...(cabeza ? [{ tipo: 'texto', texto: cabeza }] : []), bloque, ...(nota ? [{ tipo: 'nota', texto: nota }] : []), { tipo: 'texto', texto: elecciones.join('\n') }],
     });
   };
 
@@ -988,7 +999,8 @@ export async function atender(quien, texto) {
     if (m) ops.push(['todas', n ? `Pedir también ${m === 1 ? 'la que está' : `las ${m} que están`} en actualización` : `Pedir igual ${pedir(m)}`]);
     if (resto.length) ops.push(['analista', n ? `Pedir ${pedir(tope)} y pasar lo demás al analista` : 'Pasar el pedido al analista']);
     const cabeza = [...notas, `${lectura === 'pdf' ? 'PDF del master' : 'Plantillas para Producción'}: ${n + m + sinVersion.length} RMD en SAP${noEncontrados.length + ocultos.length ? ` y ${noEncontrados.length + ocultos.length} que no se ${noEncontrados.length + ocultos.length === 1 ? 'puede' : 'pueden'} pedir` : ''}.`].join('\n');
-    const cola = [`Para quitar algo escriba, por ejemplo, «quitar envase» o «quitar 2202609031»; para sumar, «agregar» y el material o el producto.`,
+    const ultimo = fams.length > 1 ? fams.at(-1).rmd : '';
+    const cola = [`Para quitar algo escriba, por ejemplo, «quitar envase»${ultimo ? ` o «quitar ${ultimo}»` : ''}; para sumar, «agregar» y el material o el producto.`,
       ...ops.map((o, i) => `${i + 1}. ${o[1]}`), '0. Cancelar'].join('\n');
     const lote = {
       lectura, ids: listas.map((r) => r.linaje), curso: enCurso.map((r) => r.linaje), sin: sinVersion.map((r) => r.linaje),
@@ -1109,12 +1121,9 @@ export async function atender(quien, texto) {
     o = absorber(o, xx);
     if (o.lectura === 'estado' && RE_EN_SAP.test(xx.corregido || '')) o.enSap = true;
     if (intencion === 'consulta') {
-      // El tema por las palabras del mensaje; un mensaje largo ya es la descripción (no se vuelve a pedir).
-      const c = xx.corregido || '';
-      if (o.tema == null && /\b(detenid\w*|parad\w*|no (puedo|podemos) (iniciar|empezar|avanzar)|urgente)\b/.test(c)) o.tema = 2;
-      else if (o.tema == null && /\b(error|no carga|falla\w*|fallo|se cuelga|no responde|no abre)\b/.test(c)) o.tema = 1;
-      else if (o.tema == null && /\b(agregar|anadir|crear|falta|rango|texto|version nueva|nueva version)\b/.test(c)) o.tema = 3;
-      if (!o.descripcion && t.length >= 25 && t.split(/\s+/).length >= 5) o.descripcion = t.slice(0, 2000);
+      // Un mensaje que ya cuenta el problema es la consulta (no se vuelve a pedir); el tema sale de sus palabras.
+      o.tema = o.tema ?? temaDe(xx.corregido);
+      if (!o.descripcion && t.length >= 25 && t.split(/\s+/).length >= 5 && !soloPideConsultar(plano(t))) o.descripcion = t.slice(0, 2000);
     } else if (!tieneUbicacion(o)) {
       // El producto por su nombre en el mismo mensaje («plantilla de paracetamol, envase»).
       const nombre = nombreConsulta(t), etapas = L.etapasDeTexto(t);
@@ -1128,7 +1137,7 @@ export async function atender(quien, texto) {
   const preguntaActual = () => {
     const fijas = {
       material: PREGUNTA.material, opNumero: PREGUNTA.opNumero, numeros: PREGUNTA.numeros, predNum: PREGUNTA.predNum, decimales: PREGUNTA.decimales,
-      tema: PREGUNTA.tema, opConsulta: PREGUNTA.opConsulta, descripcion: PREGUNTA.descripcion, otroCambio: PREGUNTA.otroCambio,
+      opConsulta: PREGUNTA.opConsulta, descripcion: PREGUNTA.descripcion(d), otroCambio: PREGUNTA.otroCambio,
     };
     if (fijas[paso]) return fijas[paso];
     if (paso === 'que') return PREGUNTA.que(itemsDe(d));
@@ -1199,8 +1208,14 @@ export async function atender(quien, texto) {
 
   // ---- texto libre de la consulta para el analista ----
   if (paso === 'descripcion') {
-    if (t.length < 10) return responder(paso, `Por favor, deme un poco más de detalle.\n\n${PREGUNTA.descripcion}`);
-    return registrarYCerrar({ ...d, descripcion: t.slice(0, 2000) });
+    if (x.abortar && t.length < 30) return responderMenu('otra', 'De acuerdo, lo dejamos ahí.');
+    if (t.length < 10) return responder(paso, `Por favor, deme un poco más de detalle.\n\n${PREGUNTA.descripcion(d)}`);
+    let o = { ...d, descripcion: t.slice(0, 2000), tema: d.tema ?? temaDe(x.corregido) };
+    if (!tieneUbicacion(o)) {
+      const c = x.lote || x.material || x.rmd ? { op: x.lote, material: x.material, rmd: x.rmd } : x.sueltos.length ? await clasificar(x.sueltos) : {};
+      o = absorber(o, { ...x, lote: c.op, material: c.material, rmd: c.rmd }, { soloUbicacion: true });
+    }
+    return avanzar(o);
   }
 
   // ---- saludos, agradecimientos y despedidas ----
@@ -1379,11 +1394,6 @@ export async function atender(quien, texto) {
       const accion = n === 1 ? 'habilitar' : n === 2 ? 'configurar_decimal' : x.intencion === 'decimales' ? 'configurar_decimal' : x.intencion === 'habilitar' ? 'habilitar' : null;
       if (!accion) return noEncaja();
       return avanzar(absorber({ ...d, accion }, { ...x, lote: '', material: '', rmd: '', etapa: '' }));
-    }
-    case 'tema': {
-      const n = k(TEMAS.length);
-      if (!n) return noEncaja();
-      return avanzar({ ...d, tema: n });
     }
     case 'opConsulta': {
       const n = k(3);
